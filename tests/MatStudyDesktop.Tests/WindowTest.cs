@@ -1,6 +1,9 @@
+using System.Globalization;
+using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.VisualTree;
 using MatStudyDesktop.Core.Business;
 
@@ -12,6 +15,13 @@ namespace MatStudyDesktop.Tests;
 /// <summary>The whole way through the window without a screen. MATSTUDY_SHOTS = a folder for pictures of every page, MATSTUDY_SHOTS_THEME = dark.</summary>
 public abstract class WindowTest
 {
+    /// <summary>Ctrl, on a Mac ⌘.</summary>
+    internal static readonly RawInputModifiers Command = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
+
+    /// <summary>Times and numbers look as this computer writes them: for the tests always a German one.</summary>
+    [ModuleInitializer]
+    internal static void OnGermanComputer() => CultureInfo.DefaultThreadCurrentCulture = CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
+
     public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>().UseSkia().UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false });
 
     /// <summary>Anna (or Lena, a student) is connected and the window is open. At the end every page that was opened is gone again.</summary>

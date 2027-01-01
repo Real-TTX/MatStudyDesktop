@@ -81,7 +81,7 @@ public sealed class CardsTests : WindowTest
         await Until(() => Changes(place).Any(one => one.Path == "learn/answers"));
         Assert.Contains("\"rating\":4", Changes(place).Single().Body);
 
-        Press(window, Key.Z, RawInputModifiers.Control);
+        Press(window, Key.Z, Command);
         await Says(window, "to protect", "Noch 11");
         await Until(() => Changes(place).Any(one => one.Path == "learn/undo"));
 
@@ -266,7 +266,7 @@ public sealed class CardsTests : WindowTest
         await Says(window, "Bitte dieses Feld ausfüllen.");
         Assert.Equal("flood", Sides()[0].Text);
         Sides()[1].Text = "Flut";
-        Press(window, Key.Enter, RawInputModifiers.Control);
+        Press(window, Key.Enter, Command);
         await Says(window, "1 Karte hinzugefügt.");
         await Shot(window, "67-card-added");
         (Sides()[0].Text, Sides()[1].Text) = ("storm", "Sturm");
