@@ -12,33 +12,43 @@ public sealed class JsonFile<T>(string path) where T : class, new()
 
     public T Read()
     {
-        lock (_gate) return _value ??= Load();
+        lock (_gate) return _value ?? Load() ?? new T();
     }
 
+    /// <summary>It counts here also when it cannot be written (a full disk, a virus scanner): the next change writes it all.</summary>
     public T Update(Func<T, T> change)
     {
         lock (_gate)
         {
-            var next = change(_value ?? Load());
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            using (var stream = new FileStream(path + ".new", FileMode.Create, FileAccess.Write))
+            // What could not be read is not replaced by the preset.
+            if ((_value ?? Load()) is not { } now) return change(new T());
+            _value = change(now);
+            try
             {
-                JsonSerializer.Serialize(stream, next, Options);
-                stream.Flush(flushToDisk: true);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                using (var stream = new FileStream(path + ".new", FileMode.Create, FileAccess.Write))
+                {
+                    JsonSerializer.Serialize(stream, _value, Options);
+                    stream.Flush(flushToDisk: true);
+                }
+                File.Move(path + ".new", path, overwrite: true);
             }
-            File.Move(path + ".new", path, overwrite: true);
-            return _value = next;
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
+            return _value;
         }
     }
 
-    private T Load()
+    /// <summary>Null while another program holds the file.</summary>
+    private T? Load()
     {
-        try { return File.Exists(path) ? JsonSerializer.Deserialize<T>(File.ReadAllBytes(path), Options) ?? new T() : new T(); }
+        try { return _value = File.Exists(path) ? JsonSerializer.Deserialize<T>(File.ReadAllBytes(path), Options) ?? new T() : new T(); }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { return null; }
         catch (JsonException)
         {
             // Kept for whoever wants to look; MatStudy begins again with the preset.
-            File.Move(path, path + ".broken", overwrite: true);
-            return new T();
+            try { File.Move(path, path + ".broken", overwrite: true); }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
+            return _value = new T();
         }
     }
 }
