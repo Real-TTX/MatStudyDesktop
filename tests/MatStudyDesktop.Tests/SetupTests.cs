@@ -315,5 +315,7 @@ public sealed class SetupTests : WindowTest
         Assert.Equal((2, new DateOnly(2027, 2, 6)), (next.Half, next.Start));
         // After a long break it is the one of today.
         Assert.Equal(2026, UsualTerm.Next(StudyKind.School, new DateOnly(2024, 1, 31), FakeStudy.Today).Year);
+        next = UsualTerm.Next(StudyKind.University, new DateOnly(2027, 4, 23), FakeStudy.Today);
+        Assert.Equal((new DateOnly(2027, 4, 24), new DateOnly(2027, 4, 24)), (next.Start, next.LecturesFrom));
     }
 }

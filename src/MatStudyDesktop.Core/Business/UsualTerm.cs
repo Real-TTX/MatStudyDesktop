@@ -33,6 +33,8 @@ public sealed record UsualTerm(StudyKind Kind, int Half, int Year, DateOnly Star
         // Many end earlier than usual: when more than half of the next one is over by then, that is the one that has ended.
         if (next.End.DayNumber - last.DayNumber < last.DayNumber - next.Start.DayNumber) next = Of(kind, next.End.AddDays(1));
         if (next.Start <= last) next = next with { Start = last.AddDays(1) };
+        // The server refuses lectures outside the term.
+        if (next.LecturesFrom < next.Start) next = next with { LecturesFrom = next.Start };
         return next.End < today ? Of(kind, today) : next;
     }
 
