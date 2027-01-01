@@ -1,0 +1,102 @@
+using Avalonia.Controls;
+using Avalonia.VisualTree;
+using MatStudyDesktop.Core.Business;
+using MatStudyDesktop.Pages;
+
+namespace MatStudyDesktop.Tests;
+
+/// <summary>What belongs to no area: the menu, the connection, settings, About.</summary>
+public sealed class WindowTests : WindowTest
+{
+    [Theory]
+    [InlineData("de"), InlineData("en")]
+    public Task Settings_and_about_open_and_nothing_is_cut_off(string language) => Run(language, async (_, _, window) =>
+    {
+        Assert.IsType<TodayPage>(window.Current);
+        window.Go(Place.Settings);
+        foreach (var tab in Enum.GetValues<SettingsTab>())
+        {
+            Assert.IsType<SettingsPage>(window.Current).Choose(tab);
+            await Shot(window, "90-settings-" + tab.ToString().ToLowerInvariant());
+        }
+        window.Go(Place.About);
+        await Shot(window, "91-about");
+        (window.Width, window.Height) = (window.MinWidth, window.MinHeight);
+        await Shot(window, "92-narrow-about");
+    });
+
+    [Fact]
+    public Task The_menu_has_the_words_of_a_university_and_only_what_the_server_can_do() => Run("de", async (place, app, window) =>
+    {
+        List<string> Menu() => [.. window.GetVisualDescendants().OfType<MatDesktop.MatNavItem>().Where(item => item.IsEffectivelyVisible).Select(item => item.Label)];
+        await Until(() => Menu().Contains("Module"));
+        Assert.Contains("Prüfungen", Menu());
+        Assert.Contains("Karteikarten", Menu());
+        Assert.Equal("Wintersemester", window.Said[0]);
+        place.Server.Cannot("cards");
+        await app.Study.RefreshAsync();
+        await Until(() => !Menu().Contains("Karteikarten"));
+    }, isStudent: true);
+
+    [Fact]
+    public Task Without_a_connection_it_is_said_and_who_is_signed_out_signs_in_again() => Run("de", async (place, app, window) =>
+    {
+        place.Server.IsAway = true;
+        await Assert.ThrowsAsync<HttpRequestException>(() => app.Study.RefreshAsync());
+        await Until(() => Texts(window).Any(text => text?.StartsWith("Keine Verbindung zu MatStudy.", StringComparison.Ordinal) == true));
+        await Shot(window, "93-away");
+        place.Server.IsAway = false;
+        await app.Study.RefreshAsync();
+        await Until(() => Texts(window).All(text => text?.StartsWith("Keine Verbindung", StringComparison.Ordinal) != true));
+        place.Server.IsSignedOut = true;
+        await Assert.ThrowsAsync<Core.Server.StudyException>(() => app.Study.RefreshAsync());
+        await Until(() => window.Current is ConnectPage);
+        await Shot(window, "94-signed-out");
+    });
+
+    [Fact]
+    public Task Who_has_not_started_yet_begins_with_the_start() => Run("de", async (_, _, window) =>
+    {
+        await Until(() => window.Current is StartPage);
+        await Shot(window, "02-start");
+    }, before: server => server.NotStarted());
+
+    [Fact]
+    public async Task The_first_start_connects_with_the_browser()
+    {
+        using var place = new TestPlace();
+        using var session = new TestSession();
+        Assert.True(await session.Dispatch(async () =>
+        {
+            Prepare("de");
+            using var app = place.Start();
+            app.Study.Start();
+            var window = new MainWindow(app);
+            window.Show();
+            var page = Assert.IsType<ConnectPage>(window.Current);
+            await Shot(window, "00-connect");
+            string? opened = null;
+            ConnectPage.OpenBrowser = address => opened = address;
+            Assert.Empty(page.Address);
+            page.Address = "study.example.com";
+            page.Connect();
+            await Until(() => opened is not null);
+            Assert.Equal(FakeStudy.Address + "/Account/Apps/Link?code=KRTM-4821", opened);
+            await Says(window, "KRTM-4821");
+            await Shot(window, "01-code");
+            place.Server.Confirm();
+            await Until(() => window.Current is TodayPage);
+            Assert.Equal(["1. Halbjahr 9b", "study.example.com"], window.Said);
+            if (OperatingSystem.IsWindows())
+            {
+                var setup = Setup.SetupWindow.Create(MatDesktop.MatSetupMode.Setup, @"C:\Users\Anna\AppData\Local\Programs\MatStudy", null, _ => Task.CompletedTask);
+                setup.Show();
+                await Shot(setup, "03-setup");
+                setup.Close();
+            }
+            window.Close();
+            await app.Study.StopAsync();
+            return true;
+        }, CancellationToken.None));
+    }
+}

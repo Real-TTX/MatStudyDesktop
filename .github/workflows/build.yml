@@ -1,0 +1,161 @@
+name: build
+
+# Every push builds, tests and packs. Only a push to main (or a run started by hand there) is published:
+#   release-channel : always the last release, where MatStudy itself and MatLauncher look for updates
+#   v<version>      : every release for itself
+
+on:
+  push:
+    branches: [main, dev, 'work/**']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
+
+jobs:
+  # One version for all packages, also when the jobs run across midnight.
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      channel: ${{ steps.version.outputs.channel }}
+      version: ${{ steps.version.outputs.version }}
+      props: ${{ steps.version.outputs.props }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: version
+        run: |
+          number() { sed -n "s:.*<$1>\(.*\)</$1>.*:\1:p" Directory.Build.props; }
+          date=$(date -u +%Y%m%d)
+          if [ "$GITHUB_REF" = refs/heads/main ] && [ "$GITHUB_EVENT_NAME" != pull_request ]; then channel=release; version="$(number MatStudyMajor).$(number MatStudyMinor).$GITHUB_RUN_NUMBER-$date"
+          else channel=nightly; version="nightly-$GITHUB_RUN_NUMBER-$date"; fi
+          { echo "channel=$channel"; echo "version=$version"; echo "props=-p:Channel=$channel -p:BuildNumber=$GITHUB_RUN_NUMBER -p:BuildDate=$date"; } >> "$GITHUB_OUTPUT"
+          echo "$version" >> "$GITHUB_STEP_SUMMARY"
+
+  test:
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [windows, macos]
+    # The Mac is Matthias' Mac mini; pull requests stay on GitHub, so nobody else's code runs there.
+    runs-on: ${{ matrix.system == 'windows' && 'windows-latest' || (github.event_name == 'pull_request' && 'macos-latest' || fromJSON('["self-hosted","macOS","ARM64","mac-mini"]')) }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Build
+        run: dotnet build src/MatStudyDesktop -c Release
+      - name: Test
+        run: dotnet test tests/MatStudyDesktop.Tests -c Release --blame-hang-timeout 3m --logger "console;verbosity=normal"
+      - name: Setup of Windows
+        if: matrix.system == 'windows'
+        shell: pwsh
+        run: |
+          dotnet publish src/MatStudyDesktop -c Release -r win-x64 -o publish ${{ needs.version.outputs.props }}
+          Copy-Item publish/MatStudyDesktop.exe MatStudySetup.exe
+          "{0:N0} MB" -f ((Get-Item MatStudySetup.exe).Length / 1MB)
+          ./scripts/check-setup.ps1 (Resolve-Path MatStudySetup.exe)
+      - uses: actions/upload-artifact@v4
+        if: matrix.system == 'windows'
+        with:
+          name: packages-windows
+          path: MatStudySetup.exe
+          retention-days: 3
+      - name: MatStudy.app
+        if: matrix.system == 'macos'
+        run: |
+          rm -rf publish packed
+          for rid in osx-arm64 osx-x64; do
+            dotnet publish src/MatStudyDesktop -c Release -r $rid -o publish/$rid ${{ needs.version.outputs.props }}
+            sh scripts/package-macos.sh publish/$rid $rid "${{ needs.version.outputs.version }}" ${{ github.run_number }} packed/$rid
+          done
+          caffeinate -u -t 20 & # wakes the display: without one the window cannot start
+          MATSTUDY_DATA_DIR="$RUNNER_TEMP/matstudy-start" packed/osx-$([ "$(uname -m)" = arm64 ] && echo arm64 || echo x64)/MatStudy.app/Contents/MacOS/MatStudy --background & app=$!
+          sleep 10; kill -0 $app; kill $app; grep "has started" "$RUNNER_TEMP"/matstudy-start/logs/*; rm -rf "$RUNNER_TEMP/matstudy-start"
+          mkdir packed/all && mv packed/osx-*/*.dmg packed/osx-*/*.zip packed/all/
+      - uses: actions/upload-artifact@v4
+        if: matrix.system == 'macos'
+        with:
+          name: packages-macos
+          path: packed/all/
+          retention-days: 3
+
+  linux:
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: What the window needs
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq xvfb openbox dbus-x11 x11-utils imagemagick desktop-file-utils libsecret-1-0 > /dev/null
+      - name: Build
+        run: dotnet build src/MatStudyDesktop -c Release
+      - name: Test
+        run: dotnet test tests/MatStudyDesktop.Tests -c Release --blame-hang-timeout 3m --logger "console;verbosity=normal"
+      - name: Package, install, start and remove
+        if: ${{ !cancelled() }}
+        run: |
+          dotnet publish src/MatStudyDesktop -c Release -r linux-x64 --self-contained -o publish/linux-x64 ${{ needs.version.outputs.props }}
+          bash scripts/package-linux.sh publish/linux-x64 linux-x64 "${{ needs.version.outputs.version }}" packed
+          bash scripts/smoke-linux.sh packed/MatStudy-linux-x64.tar.gz shots/start
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots-linux
+          path: shots/
+          if-no-files-found: ignore
+          retention-days: 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages-linux
+          path: packed/
+          retention-days: 3
+
+  release:
+    needs: [version, test, linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: packages-*
+          path: packages
+          merge-multiple: true
+      - name: List of the packages
+        run: sh scripts/write-manifest.sh packages "$VERSION" ${{ needs.version.outputs.channel }} ${{ github.run_number }} && ls -l packages
+      # The packages before their list: nobody reads of a package that is not there yet.
+      - name: Publish
+        if: needs.version.outputs.channel == 'release'
+        run: |
+          cd packages
+          gh release view release-channel > /dev/null 2>&1 || gh release create release-channel --target "$GITHUB_SHA" --title MatStudy --notes "Immer die neueste Version. Windows: MatStudySetup.exe. Mac: MatStudy-macOS-arm64.dmg (Apple Silicon) oder -x64.dmg (Intel). Installierte Versionen aktualisieren sich von hier aus selbst."
+          gh release upload release-channel MatStudySetup.exe MatStudy-macOS-*.dmg MatStudy-macOS-*.zip MatStudy-linux-x64.tar.gz --clobber
+          gh release upload release-channel matstudy-update.json --clobber
+          gh release edit release-channel --title "MatStudy $VERSION (neueste Version)"
+          mv MatStudySetup.exe "MatStudySetup-$VERSION.exe"; for arch in arm64 x64; do mv MatStudy-macOS-$arch.dmg "MatStudy-$VERSION-macOS-$arch.dmg"; done
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "MatStudy $VERSION" --generate-notes "MatStudySetup-$VERSION.exe" MatStudy-$VERSION-macOS-*.dmg
+          gh release upload "v$VERSION" *-linux-x64.tar.gz
