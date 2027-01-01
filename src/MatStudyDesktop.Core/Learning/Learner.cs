@@ -26,6 +26,7 @@ public sealed class Learner
     private static readonly TimeSpan Same = TimeSpan.FromMilliseconds(5);
     private readonly double _retention;
     private readonly TimeZoneInfo _zone;
+    private readonly DateTimeOffset _begun;
     private List<Known> _cards = [];
     private List<Given> _given;
 
@@ -34,7 +35,7 @@ public sealed class Learner
     /// <param name="waiting">The answers the server does not have yet, also those to other decks.</param>
     public Learner(IReadOnlyList<LearnCard> cards, double retention, string zone, IReadOnlyList<CardAnswer> waiting, DateTimeOffset now)
     {
-        _retention = retention;
+        (_retention, _begun) = (retention, now);
         // The server falls back to the same zone.
         _zone = TimeZoneInfo.TryFindSystemTimeZoneById(zone, out var found) || TimeZoneInfo.TryFindSystemTimeZoneById("Europe/Berlin", out found) ? found : TimeZoneInfo.Utc;
         _given = [.. waiting.Select(answer => new Given(answer, null, false))];
@@ -46,6 +47,8 @@ public sealed class Learner
     public LearnStep? Step { get; private set; }
     /// <summary>What is left of today, the card that is shown included.</summary>
     public LearnCounts Counts { get; private set; } = new(0, 0, 0);
+    /// <summary>Of those that <see cref="Counts"/> has in learning: answered in this round, and they come again soon.</summary>
+    public int Again { get; private set; }
     /// <summary>So many of these cards were answered today and do not come again.</summary>
     public int Done { get; private set; }
     public DateOnly Today { get; private set; }
@@ -175,6 +178,7 @@ public sealed class Learner
         var (cards, counts) = Order(now);
         var waiting = cards.Select(card => card.Id).ToHashSet();
         Counts = new LearnCounts(counts.New, counts.Learning, counts.Due);
+        Again = cards.Count(card => card.Kind == QueueKind.Learning && _cards[Place(card.Id)].State!.LastReview >= _begun);
         Done = _cards.Count(known => !waiting.Contains(known.Card.Card) && IsOfToday(known));
         Step = (cards.FirstOrDefault(card => card.Id == first) ?? (cards.Count > 0 ? cards[0] : null)) is { } next ? Ask(_cards[Place(next.Id)]) : null;
     }

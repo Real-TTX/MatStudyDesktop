@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -69,7 +70,7 @@ public sealed class CardsTests : WindowTest
         window.Go(Place.Cards);
         await PressAsync(window, "Alle lernen");
         // The learning steps whose minute has come are first.
-        await Says(window, "to protect", "Noch 11", Anna);
+        await Says(window, "to protect", "Noch 11", Anna, "2 fällig");
         Assert.DoesNotContain("schützen", Texts(window));
         Press(window, Key.D3);
         Assert.Contains("to protect", Texts(window));
@@ -83,6 +84,10 @@ public sealed class CardsTests : WindowTest
         Press(window, Key.Z, Command);
         await Says(window, "to protect", "Noch 11");
         await Until(() => Changes(place).Any(one => one.Path == "learn/undo"));
+        // Only what was answered here comes "again".
+        Press(window, Key.Space);
+        Press(window, Key.D1);
+        await Says(window, "drought", "1 gleich noch mal", "1 fällig");
 
         for (var round = 0; round < 60 && !Texts(window).Contains("Für heute fertig"); round++)
         {
@@ -163,11 +168,41 @@ public sealed class CardsTests : WindowTest
         await Shot(window, "64-learn-long");
         Narrow(window);
         await Shot(window, "64-narrow-learn-long");
-    }, before: server =>
+    }, before: server => MakeLong(server, 1, 12));
+
+    [Fact]
+    public Task A_long_card_opens_at_its_back_and_the_keys_scroll_it() => Run("de", async (_, _, window) =>
+    {
+        Narrow(window);
+        window.Open(Place.Cards, () => new LearnPage(window, null, () => window.Go(Place.Cards)));
+        await Until(() => Texts(window).Exists(text => text?.StartsWith("Mitternachtsformel", StringComparison.Ordinal) == true));
+        ScrollViewer Text() => window.GetVisualDescendants().OfType<ScrollViewer>().Single(one => one.Content is StackPanel { Spacing: 26 });
+        Assert.Equal(0, Text().Offset.Y);
+        Press(window, Key.Space);
+        await Shot(window, "64-narrow-learn-back");
+        var back = Text().GetVisualDescendants().OfType<TextBlock>().Last();
+        Assert.InRange(back.TranslatePoint(default, Text())!.Value.Y, 0, 60);
+        var at = Text().Offset.Y;
+        Press(window, Key.Down);
+        var line = Text().Offset.Y;
+        Press(window, Key.PageDown);
+        var read = Text().Offset.Y;
+        Assert.True(at < line && line < read);
+        // An answer of the server draws the page anew.
+        await window.Current!.LoadAsync();
+        Assert.Equal(read, Text().Offset.Y);
+        Press(window, Key.PageUp);
+        Press(window, Key.Up);
+        Assert.True(Text().Offset.Y < line);
+        Press(window, Key.D3);
+        await Says(window, "drought");
+    }, before: server => MakeLong(server, 8, 12));
+
+    private static void MakeLong(FakeStudy server, int front, int back)
     {
         var card = server.Rows("queue")[0];
-        (card["front"], card["back"]) = ("Mitternachtsformel: $x = \\frac{-b}{2a}$", string.Join(' ', Enumerable.Repeat("Sie löst jede quadratische Gleichung, sobald alles auf einer Seite steht.", 12)));
-    });
+        (card["front"], card["back"]) = (string.Join(' ', Enumerable.Repeat("Mitternachtsformel: $x = \\frac{-b}{2a}$", front)), string.Join(' ', Enumerable.Repeat("Sie löst jede quadratische Gleichung, sobald alles auf einer Seite steht.", back)));
+    }
 
     // ---------------------------------------------------------------------------------------- decks
 
@@ -178,6 +213,7 @@ public sealed class CardsTests : WindowTest
         await Says(window, Anna);
         window.Current!.New();
         await Says(window, "Name");
+        await Until(() => FormBox(window, "Name").IsFocused);
         await PressAsync(window, "Speichern");
         await Says(window, "Bitte dieses Feld ausfüllen.");
         await Shot(window, "65-deck-refused");
@@ -198,6 +234,21 @@ public sealed class CardsTests : WindowTest
         await AnswerAsync(window, "Löschen");
         await Until(() => window.Current is DecksPage);
         Assert.DoesNotContain(made, place.Server.Rows("decks"));
+    });
+
+    /// <summary>Saved is only a form that is there.</summary>
+    [Fact]
+    public Task A_deck_cannot_be_saved_before_the_subjects_are_known() => Run("de", async (place, _, window) =>
+    {
+        var silence = new TaskCompletionSource();
+        place.Server.Silence = silence.Task;
+        window.Open(Place.Cards, () => new DeckForm(window, null, () => window.Go(Place.Cards)));
+        await Says(window, "Zurück");
+        Assert.DoesNotContain("Speichern", Pressable(window));
+        place.Server.IsAway = true;
+        silence.SetResult();
+        await Until(() => Texts(window).Exists(text => text?.StartsWith("Keine Verbindung zu MatStudy.", StringComparison.Ordinal) == true));
+        Assert.DoesNotContain("Speichern", Pressable(window));
     });
 
     /// <summary>The subject of another term and an exam that is over are in no list of the form, and saving does not take them away.</summary>
@@ -267,14 +318,25 @@ public sealed class CardsTests : WindowTest
         await Says(window, "1 Karte hinzugefügt.");
         await Shot(window, "67-card-added");
         (Sides()[0].Text, Sides()[1].Text) = ("storm", "Sturm");
+        // Pressed twice while the server takes its time, and already at the next card.
+        var silence = new TaskCompletionSource();
+        place.Server.Silence = silence.Task;
+        Press(window, Key.Enter, Command);
+        Press(window, Key.Enter, Command);
+        Sides()[0].Text = "drizzle";
+        silence.SetResult();
+        await Says(window, "2 Karten hinzugefügt.");
+        Assert.Equal(("drizzle", ""), (Sides()[0].Text, Sides()[1].Text));
+        Assert.Single(place.Server.Rows("cards"), card => card.Text("front") == "storm");
+        Sides()[1].Text = "Nieselregen";
         await PressAsync(window, "Speichern");
-        await Says(window, "flood", "storm", "Englisch · 16 Karten · Arbeit: Mo, 18. Januar");
+        await Says(window, "flood", "storm", "drizzle", "Englisch · 17 Karten · Arbeit: Mo, 18. Januar");
 
         await PressAsync(window, "flood: Flut");
         await PressAsync(window, "Karte löschen");
         await AnswerAsync(window, "Löschen");
         await Says(window, "storm");
-        Assert.Equal(15, place.Server.Rows("cards").Count(card => card.Id("deck") == 1));
+        Assert.Equal(16, place.Server.Rows("cards").Count(card => card.Id("deck") == 1));
     });
 
     [Fact]
@@ -285,10 +347,16 @@ public sealed class CardsTests : WindowTest
         await PressAsync(window, "Liste einfügen");
         await Until(() => Boxes(window).Any(box => box.AcceptsReturn));
         var text = Boxes(window).First(box => box.AcceptsReturn);
+        await Until(() => text.IsFocused);
         text.Text = "der Hund; the dog\ndie Katze\tthe cat\n\nkein Trenner\nder Vogel - the bird\nnoch einer";
         await Says(window, "3 Karten", "In 2 Zeilen fehlt ein Semikolon.");
         await Shot(window, "68-paste");
+        // The line numbers of the answer are those of what was sent, whatever stands in the field by then.
+        var silence = new TaskCompletionSource();
+        place.Server.Silence = silence.Task;
         await PressAsync(window, "Hinzufügen");
+        text.Text = "";
+        silence.SetResult();
         await Says(window, "3 Karten hinzugefügt. Die Zeilen 4 und 6 stehen noch hier: Es fehlt das Semikolon.");
         Assert.Equal("kein Trenner\nnoch einer", text.Text);
         await Shot(window, "69-paste-bad-lines");
@@ -313,8 +381,11 @@ public sealed class CardsTests : WindowTest
         search.Text = "drought";
         await Until(() => Texts(window).Contains("drought") && !Texts(window).Contains("Wort 1"));
         search.Text = "gibt es nicht";
-        await Says(window, "Keine Karte gefunden.");
+        await Says(window, "Nichts gefunden");
         await Shot(window, "71-no-match");
+        await PressAsync(window, "Zurücksetzen");
+        await Says(window, "Wort 1");
+        Assert.Equal("", search.Text);
     }, before: server => server.Rows("cards").InsertRange(0, Enumerable.Range(1, 120).Select(number => new System.Text.Json.Nodes.JsonObject { ["id"] = 5000 + number, ["deck"] = 1, ["front"] = $"Wort {number}", ["back"] = $"word {number}" })));
 
     // ---------------------------------------------------------------------------------------- the rest

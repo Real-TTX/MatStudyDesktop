@@ -47,6 +47,21 @@ public sealed class GroupsTests : WindowTest
     });
 
     [Fact]
+    public Task A_week_of_a_member_that_cannot_be_loaded_shows_no_lessons_of_another() => Run("de", async (place, app, window) =>
+    {
+        window.Open(Place.Groups, () => new MemberTimetablePage(window, app.Study.Me!.Groups[0], new Member(2, "Ben", "B", Role.Member, false, true), () => { }));
+        await Says(window, "Mathe");
+        place.Server.IsAway = true;
+        await PressAsync(window, "Nächste Woche");
+        await Says(window, "Diese Woche fehlt");
+        Assert.DoesNotContain("Mathe", Texts(window));
+        await Shot(window, "46-member-week-missing");
+        place.Server.IsAway = false;
+        await PressAsync(window, "Noch einmal");
+        await Says(window, "Mathe");
+    });
+
+    [Fact]
     public Task A_group_is_made_changed_and_deleted() => Run("de", async (place, app, window) =>
     {
         window.Go(Place.Groups);
@@ -139,6 +154,17 @@ public sealed class GroupsTests : WindowTest
         await PressAsync(window, next);
         await Says(window, "Mathe-Lerngruppe", isGerman ? "Ben lädt dich in diese Gruppe ein." : "Ben invites you to this group.");
         await Shot(window, "43-join-look");
+        // Back to the link, and on again.
+        await PressAsync(window, isGerman ? "Zurück" : "Back");
+        await HasAsync(window, field);
+        Assert.EndsWith("2f8a6b1c3d4e", FormBox(window, field).Text);
+        await Until(() => FormBox(window, field).IsFocused);
+        FormBox(window, field).Text = "hallo";
+        await PressAsync(window, next);
+        await Until(() => FormField(window, field).Error is { Length: > 0 });
+        FormBox(window, field).Text = FakeStudy.Address + "/Join/0d1c8f0e-7f1b-4a5c-9a57-2f8a6b1c3d4e";
+        await PressAsync(window, next);
+        await Says(window, "Mathe-Lerngruppe");
         await PressAsync(window, isGerman ? "Beitreten" : "Join");
         await Until(() => window.Current is GroupPage && app.Study.Me!.Groups.Count == 2 && Texts(window).Contains("Ben"));
         window.Go(Place.Groups);
