@@ -394,13 +394,13 @@ internal sealed class CardForm : Page
 /// <summary>Many cards at once, one a line, with what becomes of them beside it.</summary>
 internal sealed class PastePage : Page
 {
-    private readonly TextBox _text = new() { AcceptsReturn = true, AcceptsTab = true, TextWrapping = TextWrapping.Wrap, MinHeight = 300, MaxHeight = 460, Watermark = T("der Hund; the dog\ndie Katze; the cat", "the dog; der Hund\nthe cat; die Katze") };
+    private readonly TextBox _text = new() { AcceptsReturn = true, AcceptsTab = true, TextWrapping = TextWrapping.Wrap, MinHeight = 250, MaxHeight = 460, Watermark = T("der Hund; the dog\ndie Katze; the cat", "the dog; der Hund\nthe cat; die Katze") };
     private readonly TextBlock _count = Ui.Text("", "MatText.SectionTitle");
     private readonly StackPanel _preview = new();
 
     public PastePage(MainWindow window, Deck deck, Action back) : base(window, T("Liste einfügen", "Paste a list"), deck.Name)
     {
-        var text = Fields.Add("text", T("Eine Karte pro Zeile", "One card per line"), _text, T("Vorderseite; Rückseite. Oder aus einer Tabelle mit zwei Spalten kopiert.", "Front; back. Or copied from a spreadsheet with two columns."));
+        var text = Fields.Add("text", T("Eine Karte pro Zeile", "One card per line"), _text, T("Vorderseite; Rückseite – oder aus einer Tabelle.", "Front; back – or copied from a table."));
         var right = new StackPanel { Spacing = 8, Margin = new Thickness(0, 24, 0, 0), Children = { _count, _preview } };
         Frame.Body = MatPage.FormBody(new SideBySide(text, right, 520), 1100);
         Pasted? pasted = null;
