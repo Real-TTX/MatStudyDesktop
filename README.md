@@ -2,7 +2,7 @@
 
 # MatStudy (Desktop)
 
-[MatStudy](https://github.com/Real-TTX/MatStudy) für Windows, macOS und Linux: Stundenplan, Hausaufgaben, Arbeiten, Noten, Karteikarten und Kalender für Schule und Studium in einem eigenen Fenster, mit Erinnerungen auch dann, wenn es geschlossen ist. Es braucht ein MatStudy, mit dem es sich verbindet.
+[MatStudy](https://bymat.net/matstudy) für Windows, macOS und Linux: Stundenplan, Hausaufgaben, Arbeiten, Noten, Karteikarten und Kalender für Schule und Studium in einem eigenen Fenster, mit Erinnerungen auch dann, wenn es geschlossen ist. Es braucht ein MatStudy, mit dem es sich verbindet.
 
 | | |
 | --- | --- |
@@ -13,9 +13,9 @@
 
 | | Repo |
 | --- | --- |
-| Web (Server, PWA) – das Haupt-Repo | [MatStudy](https://github.com/Real-TTX/MatStudy) |
+| Web (Server, PWA) – das Haupt-Repo | MatStudy (noch nicht öffentlich) |
 | Windows, macOS, Linux | **MatStudyDesktop** (dieses Repo) |
-| iOS, später Android | [MatStudyMobile](https://github.com/Real-TTX/MatStudyMobile) |
+| iOS, später Android | MatStudyMobile (noch nicht öffentlich) |
 
 ## Laden
 

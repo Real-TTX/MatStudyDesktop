@@ -106,6 +106,8 @@ public sealed class CoreTests : IDisposable
     [Fact]
     public void Settings_that_another_program_holds_end_nothing_and_are_not_replaced()
     {
+        // Only there can a program keep others from a file.
+        if (!OperatingSystem.IsWindows()) return;
         using var app = _place.Start();
         var file = app.Paths.SettingsFile;
         app.Settings.Update(settings => settings with { Theme = "dark" });

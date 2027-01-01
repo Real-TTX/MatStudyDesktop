@@ -12,7 +12,7 @@ public sealed class ReminderTests : IDisposable
 
     private async Task Run(Func<MatStudyApp, Reminders, Task> work, Action<FakeStudy>? before = null)
     {
-        Core.Infrastructure.CoreLanguage.Culture = new System.Globalization.CultureInfo("de-DE");
+        (Core.Infrastructure.CoreLanguage.IsGerman, Core.Infrastructure.CoreLanguage.Culture) = (true, new System.Globalization.CultureInfo("de-DE"));
         Words.Fixed = FakeStudy.Moment;
         before?.Invoke(_place.Server);
         using var app = await _place.ConnectAsync();
