@@ -28,9 +28,9 @@ public sealed partial class Study
 
     /// <param name="deck">null: everything the person learns.</param>
     public Question<LearnQueue> Learn(long? deck = null) => new(Path("learn", ("deck", deck is { } id ? Text(id) : null)));
-    /// <summary>At most 200; the order does not matter, and one that is sent twice counts once.</summary>
+    /// <summary>At most 200; the order does not matter, and one that is sent twice counts once. It changes nothing but the cards, so <see cref="ChangedHere"/> does not come.</summary>
     public Task<Answered> AnswerAsync(IReadOnlyList<CardAnswer> answers, CancellationToken cancellationToken = default) =>
-        SendAsync<Answered>(HttpMethod.Post, "learn/answers", new { answers = answers.Select(answer => new { answer.Card, answer.Rating, At = answer.At.UtcDateTime, answer.Key }) }, cancellationToken);
+        RunAsync(client => client.SendAsync<Answered>(HttpMethod.Post, "learn/answers", new { answers = answers.Select(answer => new { answer.Card, answer.Rating, At = answer.At.UtcDateTime, answer.Key }) }, cancellationToken));
     /// <summary>Takes back the last answer of today, also one of another device.</summary>
     public Task<Undone> UndoAnswerAsync(CancellationToken cancellationToken = default) => SendAsync<Undone>(HttpMethod.Post, "learn/undo", null, cancellationToken);
     public Task SaveCardSettingsAsync(CardSettings input, CancellationToken cancellationToken = default) => AnewAsync(SendAsync(HttpMethod.Put, "me/cards", input, cancellationToken), cancellationToken);
@@ -50,8 +50,8 @@ public sealed partial class Study
     public Learner? KeptRound(long? deck = null) => Kept(Learn()) is { } queue ? Round(queue.Cards.Where(card => deck is null || card.Deck == deck)) : null;
     public Learner Round(IEnumerable<Models.QueueCard> cards) => new([.. cards], (double)(Me?.Cards.Retention ?? 0.9m), Me?.Person.TimeZone ?? "", app.Answers.Answers, Now);
 
-    /// <summary>For the menu: so many cards are due today, without the new ones; null as long as nobody has asked.</summary>
-    public int? CardsDue => KeptRound()?.Counts is { } left ? left.Due + left.Learning : Kept(Home())?.CardsDue;
+    /// <summary>So many answers the server does not have yet.</summary>
+    public int AnswersWaiting => app.Answers.Answers.Count;
 
     /// <summary>It counts here at once, and the server hears of it in the background.</summary>
     public void Answer(Learner round, int rating)

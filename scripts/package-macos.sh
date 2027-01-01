@@ -36,7 +36,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>CFBundleGetInfoString</key><string>MatStudy $version</string>
   <key>NSHumanReadableCopyright</key><string>© Matthias Schmoldt</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
-  <key>LSApplicationCategoryType</key><string>public.app-category.lifestyle</string>
+  <key>LSApplicationCategoryType</key><string>public.app-category.education</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>CFBundleDevelopmentRegion</key><string>de</string>
   <key>NSLocalNetworkUsageDescription</key><string>MatStudy verbindet sich mit einem MatStudy in deinem Netzwerk.</string>

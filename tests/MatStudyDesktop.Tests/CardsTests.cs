@@ -119,7 +119,7 @@ public sealed class CardsTests : WindowTest
         await PressAsync(window, "Zurück");
         await Says(window, "10 Karten für heute");
         Assert.Equal(1, app.Study.AfterAnswers([DeckOf(app, 1)])[0].Due);
-        Assert.Equal(1, app.Study.CardsDue);
+        Assert.Equal(1, app.Study.KeptRound()!.Counts is var left ? left.Due + left.Learning : 0);
         place.Server.IsAway = false;
         await app.Study.RefreshAsync();
         await Until(() => app.Answers.Answers.Count == 0);

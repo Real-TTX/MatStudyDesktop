@@ -66,8 +66,6 @@ public sealed class AnswerBox
     private void Keep(IReadOnlyList<Waiting> waiting)
     {
         _waiting = waiting;
-        try { _file.Update(_ => new Content { Answers = waiting }); }
-        // A full disk or a virus scanner: they wait here, and the next answer writes them all.
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
+        _file.Update(_ => new Content { Answers = waiting });
     }
 }

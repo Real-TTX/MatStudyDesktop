@@ -19,6 +19,8 @@ public sealed class StudyException(string code, string message, HttpStatusCode s
     /// <summary>This computer was signed out at the server; nothing goes on before it is connected again.</summary>
     public bool IsSignedOut => status == HttpStatusCode.Unauthorized;
     public bool IsMissing => status == HttpStatusCode.NotFound;
+    /// <summary>Too many calls: a little later it works.</summary>
+    public bool IsTooMany => status == HttpStatusCode.TooManyRequests;
 }
 
 /// <summary>The API of MatStudy for apps (docs/APP-API.md there): the same calls at a MatStudy of its own and in MatCloud, only their address and the sign-in differ.</summary>

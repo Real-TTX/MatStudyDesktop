@@ -1,5 +1,6 @@
 using System.Text.Json;
 using MatStudyDesktop.Core.Business;
+using MatStudyDesktop.Core.Infrastructure;
 using MatStudyDesktop.Core.Models;
 using MatStudyDesktop.Core.Server;
 
@@ -75,6 +76,54 @@ public sealed class CoreTests : IDisposable
         Assert.Empty(app.Settings.Read().Server);
         Assert.False(Directory.Exists(Path.Combine(app.Paths.DataFolder, "kept")) && Directory.EnumerateFiles(Path.Combine(app.Paths.DataFolder, "kept")).Any());
     }
+
+    [Fact]
+    public async Task A_sign_in_goes_on_when_the_server_is_away_for_a_moment()
+    {
+        using var app = _place.Start();
+        int Polls() => _place.Server.Asked.Count(item => item.Path == "device/poll");
+        var connecting = app.ConnectAsync("study.example.com", StudyHost.Own, _ => { }, default);
+        await TestPlace.Until(() => Polls() > 0);
+        _place.Server.IsAway = true;
+        var before = Polls();
+        await TestPlace.Until(() => Polls() > before);
+        _place.Server.IsAway = false;
+        _place.Server.Confirm();
+        await connecting;
+        Assert.True(app.IsConnected);
+        await app.Study.StopAsync();
+    }
+
+    [Fact]
+    public async Task A_kept_answer_that_another_program_holds_does_not_stop_the_disconnecting()
+    {
+        using var app = await _place.ConnectAsync();
+        await app.Study.StopAsync();
+        using (File.Open(Directory.GetFiles(Path.Combine(app.Paths.DataFolder, "kept"))[0], FileMode.Open, FileAccess.Read, FileShare.None)) await app.DisconnectAsync(default);
+        Assert.Equal((StudyState.NotConnected, ""), (app.Study.State, app.Settings.Read().Server));
+    }
+
+    [Fact]
+    public void Settings_that_another_program_holds_end_nothing_and_are_not_replaced()
+    {
+        using var app = _place.Start();
+        var file = app.Paths.SettingsFile;
+        app.Settings.Update(settings => settings with { Theme = "dark" });
+        using (File.Open(file, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.Equal("de", app.Settings.Update(settings => settings with { Language = "de" }).Language);
+            var next = new JsonFile<AppSettings>(file);
+            Assert.Equal("", next.Read().Theme);
+            next.Update(settings => settings with { Language = "en" });
+        }
+        Assert.Equal("dark", new JsonFile<AppSettings>(file).Read().Theme);
+        app.Settings.Update(settings => settings with { IsMenuFolded = true });
+        Assert.Equal(("dark", "de", true), new JsonFile<AppSettings>(file).Read() is var all ? (all.Theme, all.Language, all.IsMenuFolded) : default);
+    }
+
+    /// <summary>Every system can be asked; what it says depends on who sits there.</summary>
+    [Fact]
+    public void Whether_the_screen_is_locked_can_be_asked() => Assert.Null(Record.Exception(() => Core.Platform.Session.IsLocked));
 
     [Fact]
     public async Task What_somebody_else_changes_is_heard_and_an_answer_is_shown_only_when_it_is_new()
