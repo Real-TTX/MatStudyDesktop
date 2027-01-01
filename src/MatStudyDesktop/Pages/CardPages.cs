@@ -160,7 +160,7 @@ internal sealed class DeckPage : Page
     private readonly MatListToolbar _tools = new(T("Karten suchen", "Search cards"));
     private readonly StackPanel _pills = new() { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(8, 0, 0, 0) };
     private readonly MatPager _pager = new(hideWhenSingle: true);
-    private readonly Button _learn, _new;
+    private readonly Button _new, _start, _learn;
     private readonly long _id;
     private readonly Action _back;
     private Deck? _deck;
@@ -170,14 +170,14 @@ internal sealed class DeckPage : Page
     {
         (_id, _back) = (id, back);
         _new = Ui.Button("plus", T("Neue Karte", "New card"), New);
+        _start = Ui.Button("plus", T("Mitlernen", "Start learning"), () => Learn(true), isPrimary: true);
         _learn = Ui.Button("play", T("Lernen", "Learn"), () => Window.Open(Place.Cards, () => new LearnPage(Window, _deck, Again)), isPrimary: true);
-        Frame.AddHeaderButton(_new);
-        Frame.AddHeaderButton(_learn);
+        foreach (var button in new[] { _new, _start, _learn }) Frame.AddHeaderButton(button);
         _tools.AddItem(_pills);
         _tools.Changed += (_, _) => _ = SearchAsync(_tools.SearchText);
         _pager.PageChanged += (_, index) => _ = TurnAsync(index + 1);
         Frame.SetToolbar(_tools);
-        _tools.IsVisible = _new.IsVisible = _learn.IsVisible = false;
+        _tools.IsVisible = _new.IsVisible = _start.IsVisible = _learn.IsVisible = false;
         Foot(back);
         if ((Study.Kept(Study.Deck(id)) ?? Study.Kept(Study.Decks())?.Find(deck => deck.Id == id)) is { } known) Show(Study.AfterAnswers([known])[0]);
     }
@@ -226,11 +226,10 @@ internal sealed class DeckPage : Page
         if (deck.ExamDate is { } day && day >= Words.Today) details.Add(CardWords.Exam(day));
         if (deck.Shared is { } shared) details.Add(CardWords.SharedBy(shared));
         Frame.Subtitle = string.Join(" · ", details);
-        (_new.IsVisible, _learn.IsVisible) = (deck.CanEdit && deck.Cards > 0, deck.Learning && deck.Due + deck.New > 0);
+        (_new.IsVisible, _start.IsVisible, _learn.IsVisible) = (deck.CanEdit && deck.Cards > 0, !deck.Learning, deck.Learning && deck.Due + deck.New > 0);
         _pills.Children.Clear();
         if (deck.Learning) _pills.Children.AddRange(CardWords.Left(deck.Due, deck.New));
         (_tools.IsVisible, var actions) = (deck.Cards > 0, new MatActionBar { Children = { Back(_back) } });
-        if (!deck.Learning) actions.Children.Add(Ui.Button("play", T("Mitlernen", "Start learning"), () => Learn(true), isPrimary: true));
         if (deck.CanEdit)
         {
             actions.Children.Add(Ui.Button("paste", T("Liste einfügen", "Paste a list"), () => Window.Open(Place.Cards, () => new PastePage(Window, deck, Again))));
@@ -250,7 +249,7 @@ internal sealed class DeckPage : Page
         _pager.Show(_page - 1, Search.Length > 0 ? 1 : (deck.Cards + Study.PageSize - 1) / Study.PageSize, deck.Cards, Study.PageSize);
         if (cards.Count == 0)
         {
-            Frame.Body = Search.Length > 0 ? Rows.Nothing(T("Keine Karte gefunden.", "No card found."))
+            Frame.Body = Search.Length > 0 ? new MatEmptyState("search", T("Nichts gefunden", "Nothing found"), T("Ändere die Suche.", "Change the search."), Ui.Button("undo", T("Zurücksetzen", "Reset"), () => _tools.SearchBox.Text = ""))
                 : new MatEmptyState("layers", T("Noch keine Karten", "No cards yet"), deck.CanEdit ? T("Füge eine hinzu oder gleich eine ganze Liste ein.", "Add one, or paste a whole list.") : F("{0} hat noch keine hinzugefügt.", "{0} has not added any yet.", deck.Shared?.Name ?? ""),
                     deck.CanEdit ? Ui.Button("plus", T("Neue Karte", "New card"), New, isPrimary: true) : null);
             return;
@@ -338,6 +337,7 @@ internal sealed class DeckForm : Page
 internal sealed class CardForm : Page
 {
     private readonly TextBox _front, _back;
+    private readonly Button _save, _next;
     private readonly Deck _deck;
     private readonly Card? _item;
     private int _added;
@@ -348,28 +348,42 @@ internal sealed class CardForm : Page
         var (front, second) = (Fields.Add("front", T("Vorderseite", "Front"), _front), Fields.Add("back", T("Rückseite", "Back"), _back));
         Scroll(new SideBySide(front, second, 520), 1000);
 
-        var save = Save(StoreAsync, back);
-        var next = Ui.Button("plus", T("Speichern und weiter", "Save and next"), () => Run(NextAsync));
-        ToolTip.SetTip(next, OperatingSystem.IsMacOS() ? "⌘↩" : T("Strg+Eingabe", "Ctrl+Enter"));
+        _save = Save(StoreAsync, back);
+        _next = Ui.Button("plus", T("Speichern und weiter", "Save and next"), () => Run(NextAsync));
+        ToolTip.SetTip(_next, OperatingSystem.IsMacOS() ? "⌘↩" : T("Strg+Eingabe", "Ctrl+Enter"));
         var delete = item is null ? null : Delete(T("Karte löschen", "Delete the card"), T("Diese Karte löschen?", "Delete this card?"), () => Study.DeleteCardAsync(item.Id, Left), back);
-        Frame.SetFooter(item is null ? new MatActionBar { Children = { save, next, Back(back) } } : MatPage.FormActions(save, Back(back), delete));
+        Frame.SetFooter(item is null ? new MatActionBar { Children = { _save, _next, Back(back) } } : MatPage.FormActions(_save, Back(back), delete));
         AddHandler(KeyDownEvent, (_, e) =>
         {
             if (e.Key != Key.Enter || e.KeyModifiers != (OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control)) return;
             e.Handled = true;
-            (item is null ? next : save).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var button = item is null ? _next : _save;
+            if (button.IsEnabled) button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         }, RoutingStrategies.Tunnel);
         Begin(_front);
     }
 
     private static TextBox Box(string? text, int most) => new() { Text = text ?? "", MaxLength = most, AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 168, FontSize = MatTokens.Type.FsLg, Padding = new Thickness(14, 12) };
-    private Task StoreAsync() => Study.SaveCardAsync(_deck.Id, _item?.Id, _front.Text ?? "", _back.Text ?? "", Left);
+
+    /// <summary>While a card is on its way neither button sends it once more.</summary>
+    private async Task StoreAsync()
+    {
+        _save.IsEnabled = _next.IsEnabled = false;
+        try { await Study.SaveCardAsync(_deck.Id, _item?.Id, _front.Text ?? "", _back.Text ?? "", Left); }
+        finally { _save.IsEnabled = _next.IsEnabled = true; }
+    }
 
     private async Task NextAsync()
     {
+        var (front, back) = (_front.Text, _back.Text);
         await StoreAsync();
-        (_front.Text, _back.Text) = ("", "");
-        _front.Focus();
+        // What was typed meanwhile belongs to the next card.
+        if (_back.Text == back) _back.Text = "";
+        if (_front.Text == front)
+        {
+            _front.Text = "";
+            _front.Focus();
+        }
         Frame.Message.Show(F("{0} hinzugefügt.", "{0} added.", CardWords.Count(++_added)), MatInfoSeverity.Success);
     }
 }
@@ -386,11 +400,11 @@ internal sealed class PastePage : Page
         var text = Fields.Add("text", T("Eine Karte pro Zeile", "One card per line"), _text, T("Vorderseite; Rückseite – oder aus einer Tabelle.", "Front; back – or copied from a table."));
         var right = new StackPanel { Spacing = 8, Margin = new Thickness(0, 24, 0, 0), Children = { _count, _preview } };
         Scroll(new SideBySide(text, right, 520), Wide);
-        Pasted? pasted = null;
-        var add = Save(async () => pasted = await Study.PasteCardsAsync(deck.Id, _text.Text ?? "", Left), () =>
+        var (sent, pasted) = ("", (Pasted?)null);
+        var add = Save(async () => pasted = await Study.PasteCardsAsync(deck.Id, sent = _text.Text ?? "", Left), () =>
         {
             if (pasted!.BadLines.Count == 0) back();
-            else KeepBadLines(pasted);
+            else KeepBadLines(sent, pasted);
         }, T("Hinzufügen", "Add"), "plus");
         Frame.SetFooter(MatPage.FormActions(add, Back(back)));
         _text.TextChanged += (_, _) => Show();
@@ -399,9 +413,9 @@ internal sealed class PastePage : Page
     }
 
     /// <summary>What was no card stays here to be mended.</summary>
-    private void KeepBadLines(Pasted pasted)
+    private void KeepBadLines(string sent, Pasted pasted)
     {
-        var lines = (_text.Text ?? "").ReplaceLineEndings("\n").Split('\n');
+        var lines = sent.ReplaceLineEndings("\n").Split('\n');
         _text.Text = string.Join('\n', pasted.BadLines.Select(line => lines[line - 1]));
         var which = Words.Names(pasted.BadLines.Take(8).Select(line => line.ToString(Culture))) + (pasted.BadLines.Count > 8 ? " …" : "");
         var words = pasted.BadLines.Count == 1 ? F("{0} hinzugefügt. Zeile {1} steht noch hier: Es fehlt das Semikolon.", "{0} added. Line {1} is still here: it has no semicolon.", CardWords.Count(pasted.Added), which)

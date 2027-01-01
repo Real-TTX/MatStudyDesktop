@@ -92,14 +92,12 @@ internal sealed class GroupPage : Page
 
         var shows = new ToggleSwitch { IsChecked = detail.Group.ShowsTimetable };
         shows.IsCheckedChanged += (_, _) => _ = ShowTimetableAsync(shows.IsChecked == true);
-        var right = new StackPanel { Spacing = 16 };
-        if (Study.Has("timetable"))
-        {
-            var row = MatFormFields.SwitchRow(T("Meinen Stundenplan zeigen", "Show my timetable"), T("Alle in der Gruppe können ihn ansehen.", "Everybody in the group can look at it."), shows, isLast: true);
-            right.Children.Add(Ui.Card(row, 14));
-        }
-        right.Children.Add(Ui.Button("logout", T("Gruppe verlassen", "Leave the group"), () => _ = LeaveGroupAsync(detail)).AtLeft());
-        Scroll(new SideBySide(members, right, 700, 0.6), Wide);
+        var plan = Ui.Card(MatFormFields.SwitchRow(T("Meinen Stundenplan zeigen", "Show my timetable"), T("Alle in der Gruppe können ihn ansehen.", "Everybody in the group can look at it."), shows, isLast: true));
+        plan.Padding = new Thickness(20, 6);
+        Scroll(Study.Has("timetable") ? new SideBySide(members, plan, 700, 0.6) : members, Wide);
+        var leave = Ui.Danger("logout", T("Gruppe verlassen", "Leave the group"), () => _ = LeaveGroupAsync(detail));
+        MatActionBar.SetSeparated(leave, true);
+        Foot(_back, leave);
     }
 
     private Control Line(Group group, Member member)
@@ -171,7 +169,7 @@ internal sealed class GroupForm : Page
     {
         void ToGroups() => window.Go(Place.Groups);
         var used = (Study.Me?.Groups ?? []).Select(group => group.Color).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var name = new TextBox { Text = item?.Name ?? "", MaxLength = 100, Watermark = Words.Pick(T("z. B. Klasse 9b", "e.g. Class 9b"), T("z. B. Lerngruppe Mathe", "e.g. Study group Maths")) };
+        var name = new TextBox { Text = item?.Name ?? "", MaxLength = 80, Watermark = Words.Pick(T("z. B. Klasse 9b", "e.g. Class 9b"), T("z. B. Lerngruppe Mathe", "e.g. Study group Maths")) };
         var colour = new ColourChoice(Study.Colors, item?.Color ?? Study.Colors.FirstOrDefault(one => !used.Contains(one)));
         Scroll(new StackPanel { Spacing = 16, Children = { Fields.Add("name", "Name", name), Fields.Add("color", T("Farbe", "Colour"), colour) } }, 560);
         GroupDetail? saved = null;
@@ -212,21 +210,21 @@ internal sealed class InvitePage : Page
             made = await Study.InviteAsync(_group.Id, role.Chosen, uses.Chosen, Left);
             await LoadAsync();
         }, () => Show(made!), T("Link erstellen", "Create link"), "link").AtLeft();
-        _new.Content = Card(T("Neuer Link", "New link"), T("Wer den Link öffnet, kommt in die Gruppe.", "Whoever opens the link joins the group."), Fields.Add("maxUses", T("Für", "For"), uses), Fields.Add("role", T("Rolle", "Role"), role), make);
+        _new.Content = Card("plus", T("Neuer Link", "New link"), T("Wer den Link öffnet, kommt in die Gruppe.", "Whoever opens the link joins the group."), Fields.Add("maxUses", T("Für", "For"), uses), Fields.Add("role", T("Rolle", "Role"), role), make);
     }
 
     private void Show(Invitation made)
     {
         var address = new TextBox { Text = made.Url, IsReadOnly = true, TextWrapping = TextWrapping.Wrap }.Named("Link");
-        _new.Content = Card(T("Der Link ist fertig", "The link is ready"), T("Gib ihn weiter.", "Pass it on."), address,
+        _new.Content = Card("check", T("Der Link ist fertig", "The link is ready"), T("Gib ihn weiter.", "Pass it on."), address,
             new MatActionBar { Children = { Ui.Button("copy", T("Kopieren", "Copy"), () => Copy(made.Url), isPrimary: true), Ui.Button("plus", T("Noch ein Link", "Another link"), Ask) } });
     }
 
-    private static Border Card(string title, string text, params Control[] rows)
+    private static Border Card(string icon, string title, string text, params Control[] rows)
     {
-        var column = new StackPanel { Spacing = 14, Children = { new StackPanel { Spacing = 2, Children = { Ui.Text(title, "MatText.SectionTitle"), Ui.Text(text, "MatText.Muted") } } } };
+        var column = new StackPanel { Spacing = 14, Margin = new Thickness(10, 0, 10, 8), Children = { Ui.Text(text, "MatText.Muted") } };
         column.Children.AddRange(rows);
-        return Ui.Card(column);
+        return Rows.Card(icon, title, [column]);
     }
 
     private Control Line(Invitation invitation)
@@ -251,30 +249,30 @@ internal sealed class InvitePage : Page
 /// <summary>An invitation somebody was sent: first who invites to what, then the yes.</summary>
 internal sealed class JoinPage : Page
 {
-    private readonly TextBox _link = new() { Watermark = "https://…/Join/…" };
     private readonly Action _back;
 
     public JoinPage(MainWindow window, Action back) : base(window, T("Einladung annehmen", "Accept an invitation"))
     {
         _back = back;
-        Ask();
-        Begin(_link);
+        Ask("");
     }
 
-    private void Ask()
+    private void Ask(string address)
     {
+        var link = new TextBox { Text = address, Watermark = "https://…/Join/…" };
         Guid key = default;
         InvitationLook? look = null;
-        Scroll(Fields.Add("link", T("Der Link, den du bekommen hast", "The link you were sent"), _link), 560);
+        Scroll(Fields.Add("link", T("Der Link, den du bekommen hast", "The link you were sent"), link), 560);
         Frame.SetFooter(MatPage.FormActions(Save(async () =>
         {
-            key = Core.Business.Study.KeyOf(_link.Text ?? "") ?? throw new FormException("link", T("Das ist kein Einladungslink.", "This is not an invitation link."));
+            key = Core.Business.Study.KeyOf(link.Text ?? "") ?? throw new FormException("link", T("Das ist kein Einladungslink.", "This is not an invitation link."));
             try { look = await Study.LookAsync(key, Left); }
             catch (Core.Server.StudyException exception) when (exception.IsMissing) { throw new FormException("link", T("Diese Einladung gilt nicht mehr. Bitte um einen neuen Link.", "This invitation is no longer valid. Ask for a new link.")); }
-        }, () => Show(key, look!), T("Weiter", "Continue"), "arrow-right"), Back(_back)));
+        }, () => Show(key, look!, link.Text!), T("Weiter", "Continue"), "arrow-right"), Back(_back)));
+        Begin(link);
     }
 
-    private void Show(Guid key, InvitationLook look)
+    private void Show(Guid key, InvitationLook look, string address)
     {
         var name = Ui.Text(look.GroupName, "MatText.SectionTitle");
         var text = look.AlreadyMember ? T("Du bist schon in dieser Gruppe.", "You are in this group already.") : look.InvitedBy is { Length: > 0 } by ? F("{0} lädt dich in diese Gruppe ein.", "{0} invites you to this group.", by) : T("Du bist in diese Gruppe eingeladen.", "You are invited to this group.");
@@ -282,7 +280,7 @@ internal sealed class JoinPage : Page
         var card = Ui.Card(new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Children = { People.Round(look.GroupName[..1].ToUpper(Culture), Study.Colors[0], 44), words.Cell(0, 1) } });
         Scroll(card, 560);
         void ToGroup() => Window.Open(Place.Groups, () => new GroupPage(Window, look.Group, () => Window.Go(Place.Groups)));
-        Frame.SetFooter(new MatActionBar { Children = { look.AlreadyMember ? Ui.Button("users", T("Gruppe öffnen", "Open the group"), ToGroup, isPrimary: true) : Save(() => Study.JoinAsync(key, Left), ToGroup, T("Beitreten", "Join")), Back(Ask) } });
+        Frame.SetFooter(new MatActionBar { Children = { look.AlreadyMember ? Ui.Button("users", T("Gruppe öffnen", "Open the group"), ToGroup, isPrimary: true) : Save(() => Study.JoinAsync(key, Left), ToGroup, T("Beitreten", "Join")), Back(() => Ask(address)) } });
     }
 }
 
@@ -309,14 +307,17 @@ internal sealed class MemberTimetablePage : Page
     private void Turn(DateOnly monday)
     {
         _monday = monday;
+        _week.Content = null;
         _ = LoadAsync();
     }
 
-    public override Task LoadAsync()
+    public override async Task LoadAsync()
     {
         var monday = _monday;
         _dates.Text = Words.Days(monday, monday.AddDays(4));
-        return ShowAsync(Study.TimetableOf(_group.Id, _member.Id, monday, monday.AddDays(6)), days => { if (monday == _monday) Show(days); });
+        await ShowAsync(Study.TimetableOf(_group.Id, _member.Id, monday, monday.AddDays(6)), days => { if (monday == _monday) Show(days); });
+        if (monday != _monday || Left.IsCancellationRequested || _week.Content is not null) return;
+        _week.Content = new MatEmptyState("calendar", T("Diese Woche fehlt", "This week is missing"), T("Sie ließ sich nicht laden.", "It could not be loaded."), Ui.Button("refresh", T("Noch einmal", "Try again"), () => _ = LoadAsync()));
     }
 
     private void Show(List<PlanDay> days)

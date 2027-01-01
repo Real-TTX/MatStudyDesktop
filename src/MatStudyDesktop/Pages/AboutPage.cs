@@ -52,7 +52,7 @@ internal sealed class AboutPage : Page
             }
         }, 24);
         Scroll(card);
-        Frame.SetFooter(new MatActionBar { Children = { Ui.Button("external", T("Projekt auf GitHub", "Project on GitHub"), () => Ui.OpenExternal(Repository)), Ui.Button("back", T("Zurück", "Back"), () => window.Go(Place.Today)) } });
+        Foot(() => window.Go(Place.Today), Ui.Button("external", T("Projekt auf GitHub", "Project on GitHub"), () => Ui.OpenExternal(Repository)));
     }
 
     public override void Refresh() => _update.Text = SettingsPage.UpdateWords(Window.Updater);

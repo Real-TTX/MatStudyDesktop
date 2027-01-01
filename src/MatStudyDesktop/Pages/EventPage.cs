@@ -75,7 +75,7 @@ internal sealed class EventPage : Page
         var startTime = new TimeField(T("Beginn, Uhrzeit", "Start, time"), item is null ? new TimeOnly(hour, 0) : item.StartTime ?? new TimeOnly(15, 0));
         var endTime = new TimeField(T("Ende, Uhrzeit", "End, time"), item is null ? new TimeOnly(hour + 1, 0) : item.StartTime is null ? new TimeOnly(16, 0) : item.EndTime);
         var place = new TextBox { Text = item?.Location ?? "", MaxLength = 200 };
-        var notes = new TextBox { Text = item?.Notes ?? "", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 84, MaxLength = 4000 };
+        var notes = new TextBox { Text = item?.Notes ?? "", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 84, MaxLength = 5000 };
         // A series with a part this program does not know is shown and not changed.
         var rule = item?.Rule is { } text && Rule.Parse(text) is null ? null : new RuleField(item?.Rule, first);
         var repeats = (Control?)rule ?? new MatFormField { Label = T("Wiederholen", "Repeat"), Content = Ui.Text(item!.RuleText ?? "") };

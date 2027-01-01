@@ -89,15 +89,17 @@ public sealed class App : Application
     {
         MatTheme.Install(this, new MatThemeOptions(Accent) { Icon = Ui.AppIcon });
         // What is disabled is quiet; MatDesktop says nothing about these two.
-        Quiet(x => x.OfType<ComboBox>().Class(":disabled").Template().OfType<Border>().Name("Background"), new Setter(Border.BackgroundProperty, new DynamicResourceExtension("Mat.Surface2")), new Setter(Border.BorderBrushProperty, new DynamicResourceExtension("Mat.Border")));
-        Quiet(x => x.OfType<ComboBox>().Class(":disabled").Template().OfType<ContentControl>(), new Setter(ContentControl.ForegroundProperty, new DynamicResourceExtension("Mat.TextFaint")));
-        Quiet(x => x.OfType<RepeatButton>().Class(":disabled").Template().OfType<ContentPresenter>(), new Setter(ContentPresenter.BackgroundProperty, null), new Setter(Visual.OpacityProperty, 0.4));
+        Look(x => x.OfType<ComboBox>().Class(":disabled").Template().OfType<Border>().Name("Background"), new Setter(Border.BackgroundProperty, new DynamicResourceExtension("Mat.Surface2")), new Setter(Border.BorderBrushProperty, new DynamicResourceExtension("Mat.Border")));
+        Look(x => x.OfType<ComboBox>().Class(":disabled").Template().OfType<ContentControl>(), new Setter(ContentControl.ForegroundProperty, new DynamicResourceExtension("Mat.TextFaint")));
+        Look(x => x.OfType<RepeatButton>().Class(":disabled").Template().OfType<ContentPresenter>(), new Setter(ContentPresenter.BackgroundProperty, null), new Setter(Visual.OpacityProperty, 0.4));
+        // The last button of a number field lies over the round corners of its frame.
+        Look(x => x.OfType<RepeatButton>().Name("PART_DecreaseButton").Template().OfType<ContentPresenter>(), new Setter(ContentPresenter.CornerRadiusProperty, new CornerRadius(0, MatTokens.Size.Radius - 1, MatTokens.Size.Radius - 1, 0)));
         // The icons of MatStudy that the family of programs does not have (the same file as in the browser).
         using (var icons = Ui.Open("app-icons.svg")) MatSprite.Add(icons);
         MatAppMenu.Install(this, ProductName, about: () => ShowWindow(window => window.Go(Place.About)), settings: () => ShowWindow(window => window.Go(Place.Settings)), quit: Quit);
     }
 
-    private void Quiet(Func<Selector?, Selector> what, params Setter[] look)
+    private void Look(Func<Selector?, Selector> what, params Setter[] look)
     {
         var style = new Style(what);
         foreach (var setter in look) style.Setters.Add(setter);

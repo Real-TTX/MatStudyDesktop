@@ -26,7 +26,9 @@ internal sealed class LearnPage : Page
     private readonly Button _undo, _edit;
     private Learner? _round;
     private long? _card;
-    private bool _isOpen, _isUndoing;
+    private bool _isOpen, _wasOpen, _isUndoing;
+    /// <summary>Scrolls a card that is a text; a short one has none.</summary>
+    private ScrollViewer? _text;
 
     /// <param name="deck">null: everything the person learns.</param>
     /// <param name="round">Goes on with this one: somebody comes back from a card they have changed.</param>
@@ -42,6 +44,9 @@ internal sealed class LearnPage : Page
         Window.KeyDown += OnKey;
         Foot(back);
         Show();
+        // The arrows are for the card, not for the menu.
+        Focusable = true;
+        Begin(this);
     }
 
     public override void Leave()
@@ -90,6 +95,11 @@ internal sealed class LearnPage : Page
         else if (e.Key is Key.Space or Key.Enter && !_isOpen) Open();
         else if (e.Key is >= Key.D1 and <= Key.D4) Answer(e.Key - Key.D1 + Fsrs.Again);
         else if (e.Key is >= Key.NumPad1 and <= Key.NumPad4) Answer(e.Key - Key.NumPad1 + Fsrs.Again);
+        else if (_text is not { } text) return;
+        else if (e.Key == Key.Down) text.LineDown();
+        else if (e.Key == Key.Up) text.LineUp();
+        else if (e.Key == Key.PageDown) text.PageDown();
+        else if (e.Key == Key.PageUp) text.PageUp();
         else return;
         e.Handled = true;
     }
@@ -138,7 +148,9 @@ internal sealed class LearnPage : Page
         if (_round is not { } round) return;
         var step = round.Step;
         if (step?.Card.Card != _card) _isOpen = false;
-        _card = step?.Card.Card;
+        // Shown anew, because the server has answered: whoever reads stays where they are.
+        var place = step?.Card.Card == _card && _isOpen == _wasOpen ? _text?.Offset : null;
+        (_card, _wasOpen, _text) = (step?.Card.Card, _isOpen, null);
         _undo.IsEnabled = round.Last is not null;
         _edit.IsVisible = step is not null && DeckOf(step.Card) is { CanEdit: true };
         var hint = Ui.Text(T("Leertaste, dann 1 bis 4", "Space, then 1 to 4"), "MatText.Muted", wraps: false);
@@ -153,6 +165,10 @@ internal sealed class LearnPage : Page
         (card.Margin, answers.Height) = (new Thickness(0, 16), 92);
         // Not MaxWidth alone: the row with the card has to keep its height.
         Frame.Body = new Grid { MaxWidth = Widest, RowDefinitions = new RowDefinitions("Auto,*,Auto"), Children = { progress, card.Cell(1, 0), answers.Cell(2, 0) } };
+        if (_text is not { Content: StackPanel words } text) return;
+        // Opened, a text begins with its back, or somebody would answer without having seen it. Where that is, only the layout knows.
+        UpdateLayout();
+        text.Offset = place ?? new Vector(0, _isOpen ? words.Children[1].Bounds.Y : 0);
     }
 
     private static StackPanel Progress(Learner round)
@@ -160,7 +176,7 @@ internal sealed class LearnPage : Page
         var (counts, left) = (round.Counts, round.Counts.New + round.Counts.Learning + round.Counts.Due);
         var bar = new ProgressBar { Maximum = Math.Max(1, round.Done + left), Value = round.Done, HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 0 }.Themed("MatProgress").Named(F("{0} gelernt, noch {1}", "{0} learned, {1} left", round.Done, left));
         var kinds = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16 };
-        foreach (var (count, words, colour) in new[] { (counts.New, T("{0} neu", "{0} new"), "Mat.Info"), (counts.Learning, T("{0} gleich noch mal", "{0} again soon"), "Mat.Danger"), (counts.Due, T("{0} fällig", "{0} due"), "Mat.Warning") }.Where(kind => kind.Item1 > 0))
+        foreach (var (count, words, colour) in new[] { (counts.New, T("{0} neu", "{0} new"), "Mat.Info"), (round.Again, T("{0} gleich noch mal", "{0} again soon"), "Mat.Danger"), (counts.Due + counts.Learning - round.Again, T("{0} fällig", "{0} due"), "Mat.Warning") }.Where(kind => kind.Item1 > 0))
         {
             var dot = new Border { Width = 8, Height = 8, CornerRadius = new CornerRadius(4), VerticalAlignment = VerticalAlignment.Center }.Use(Border.BackgroundProperty, colour);
             kinds.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 7, Children = { dot, Ui.Text(string.Format(Culture, words, count), "MatText.Muted", wraps: false) } });
@@ -181,7 +197,13 @@ internal sealed class LearnPage : Page
         // What is short becomes smaller in a low window, what is long scrolls.
         var isShort = step.Card.Front.Length <= Short && step.Card.Back.Length <= Short;
         if (isShort) words.MaxWidth = 700;
-        var all = new Panel { Children = { isShort ? new Viewbox { StretchDirection = StretchDirection.DownOnly, Child = words } : new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalContentAlignment = VerticalAlignment.Center, Padding = new Thickness(0, 0, 24, 0), Content = words } } };
+        else
+        {
+            // The room for the bar.
+            words.Margin = new Thickness(0, 0, 24, 0);
+            _text = new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, VerticalContentAlignment = VerticalAlignment.Center, Content = words };
+        }
+        var all = new Panel { Children = { _text ?? (Control)new Viewbox { StretchDirection = StretchDirection.DownOnly, Child = words } } };
         all.Children[0].Margin = new Thickness(40, _deck is null ? 44 : 24, isShort ? 40 : 16, _deck is null ? 32 : 24);
         // Where it is from, when the cards of all decks come.
         if (_deck is null && DeckOf(step.Card) is { } deck)
