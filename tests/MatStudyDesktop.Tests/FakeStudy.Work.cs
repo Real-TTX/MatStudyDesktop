@@ -82,12 +82,6 @@ internal sealed partial class FakeStudy
         return Nothing;
     }
 
-    private JsonObject Added(string table, JsonObject row)
-    {
-        Rows(table).Add(row);
-        return row;
-    }
-
     /// <summary>Also what belongs to a subject of that name in another term.</summary>
     private IEnumerable<JsonObject> OfSubject(string table, long? subject)
     {
@@ -138,7 +132,7 @@ internal sealed partial class FakeStudy
     {
         var group = json.Id("group");
         if (group is null || group == (old?["shared"] as JsonObject)?.Id("group")) return null;
-        return Groups.FirstOrDefault(one => one.Id("id") == group) is not { } found ? Invalid("group", "Bitte wähle etwas aus der Liste.") : found.Text("role") == "reader" ? Forbidden : null;
+        return GroupOf(group) is not { } found ? Invalid("group", "Bitte wähle etwas aus der Liste.") : found.Text("role") == "reader" ? Forbidden : null;
     }
 
     private HttpResponseMessage SaveExam(JsonObject json, JsonObject? old)

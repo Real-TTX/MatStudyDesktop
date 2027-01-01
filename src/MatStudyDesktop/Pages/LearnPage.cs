@@ -40,6 +40,7 @@ internal sealed class LearnPage : Page
         Frame.AddHeaderButton(_undo);
         Study.AnswersTaken += OnTaken;
         Window.KeyDown += OnKey;
+        Foot(back);
         Show();
     }
 
@@ -140,7 +141,7 @@ internal sealed class LearnPage : Page
         _card = step?.Card.Card;
         _undo.IsEnabled = round.Last is not null;
         _edit.IsVisible = step is not null && DeckOf(step.Card) is { CanEdit: true };
-        var hint = Ui.Text(T("Leertaste, dann 1 bis 4", "Space, then 1 to 4"), "MatText.Faint", wraps: false);
+        var hint = Ui.Text(T("Leertaste, dann 1 bis 4", "Space, then 1 to 4"), "MatText.Muted", wraps: false);
         (hint.VerticalAlignment, hint.IsVisible) = (VerticalAlignment.Center, step is not null);
         Frame.SetFooter(new MatActionBar { Children = { Back(_back) } }, hint);
         if (step is null)
@@ -185,7 +186,7 @@ internal sealed class LearnPage : Page
         // Where it is from, when the cards of all decks come.
         if (_deck is null && DeckOf(step.Card) is { } deck)
         {
-            var dot = new Border { Width = 9, Height = 9, CornerRadius = new CornerRadius(4.5), Background = Ui.Colour(deck.Subject?.Color), VerticalAlignment = VerticalAlignment.Center };
+            var dot = new Border { Width = 9, Height = 9, CornerRadius = new CornerRadius(4.5), VerticalAlignment = VerticalAlignment.Center }.Filled(Border.BackgroundProperty, deck.Subject?.Color);
             all.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(20, 16), VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Left, IsHitTestVisible = false, Children = { dot, Ui.Text(deck.Name, "MatText.Muted", wraps: false) } });
         }
         var sheet = new Border { Child = all, MinHeight = 160, Padding = default }.Themed("MatCard");
@@ -216,7 +217,7 @@ internal sealed class LearnPage : Page
 
     private Panel Answers(LearnStep step)
     {
-        var row = new CardGrid(100, 10, 4) { VerticalAlignment = VerticalAlignment.Center }.Named(T("Wie gut wusstest du es?", "How well did you know it?"));
+        var row = new CardGrid(100, 4, 10) { VerticalAlignment = VerticalAlignment.Center }.Named(T("Wie gut wusstest du es?", "How well did you know it?"));
         foreach (var (rating, word, tone) in new[] { (1, T("Nochmal", "Again"), MatTone.Danger), (2, T("Schwer", "Hard"), MatTone.Warning), (3, T("Gut", "Good"), MatTone.Success), (4, T("Leicht", "Easy"), MatTone.Info) })
         {
             var (time, title) = (CardWords.In(step.Choices[rating - 1]), Ui.Text(word, wraps: false).Use(TextBlock.ForegroundProperty, MatTones.Text(tone)).Use(TextBlock.FontSizeProperty, "Mat.FontSizeLg"));

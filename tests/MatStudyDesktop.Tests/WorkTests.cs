@@ -121,6 +121,38 @@ public sealed class WorkTests : WindowTest
     });
 
     [Fact]
+    public Task A_redrawn_page_stays_where_it_was_with_the_keyboard_at_the_same_round() => Work("de", async (place, window) =>
+    {
+        window.Height = window.MinHeight;
+        window.Open(Place.Exams, () => new ExamPage(window, 1, () => window.Go(Place.Exams)));
+        await Says(window, "0 von 20 gelernt");
+        CheckRound Last() => window.GetVisualDescendants().OfType<CheckRound>().Last();
+        var scroll = Last().FindAncestorOfType<ScrollViewer>()!;
+        Last().BringIntoView();
+        Last().Focus(NavigationMethod.Tab);
+        await Shot(window, "42-exam-below");
+        var (offset, entry, before) = (scroll.Offset, Last().Entry, Last());
+        Assert.True(offset.Y > 0);
+        await PressAsync(window, Name(before)!);
+        await Says(window, "1 von 20 gelernt");
+        await Until(() => Last() != before && Last().IsFocused);
+        Assert.Equal((offset, entry), (scroll.Offset, Last().Entry));
+    }, before: server => server.Find("exams", 1)!["topics"] = new JsonArray([.. Enumerable.Range(1, 20).Select(at => new JsonObject { ["id"] = 900 + at, ["text"] = "Thema " + at, ["done"] = false })]));
+
+    [Fact]
+    public Task What_is_checked_off_is_done_also_when_somebody_goes_on_at_once() => Work("de", async (place, window) =>
+    {
+        window.Go(Place.Homework);
+        await Says(window, "Vokabeln Lektion 12");
+        var silence = new TaskCompletionSource();
+        place.Server.Silence = silence.Task;
+        await PressAsync(window, "„Vokabeln Lektion 12“ abhaken");
+        window.Go(Place.Calendar);
+        silence.SetResult();
+        await Until(() => place.Server.Find("homework", 4)!.Flag("done"));
+    });
+
+    [Fact]
     public Task The_list_is_searched_and_filtered() => Work("de", async (place, window) =>
     {
         window.Go(Place.Homework);
@@ -240,7 +272,7 @@ public sealed class WorkTests : WindowTest
         await PressAsync(window, "Wieder öffnen");
         await Until(() => !place.Server.Find("homework", 1)!.Flag("done"));
         await PressAsync(window, "Aus der Gruppe nehmen");
-        await ConfirmAsync(window, "Herausnehmen");
+        await AnswerAsync(window, "Herausnehmen");
         await Until(() => place.Server.Find("homework", 1)!["shared"] is null && !Texts(window).Contains("mit Klasse 9b"));
         await PressAsync(window, "Bearbeiten");
         await Until(() => Boxes(window).Count() > 2);
@@ -250,7 +282,7 @@ public sealed class WorkTests : WindowTest
         Assert.IsType<HomeworkView>(window.Current);
         await PressAsync(window, "Bearbeiten");
         await PressAsync(window, "Hausaufgabe löschen");
-        await ConfirmAsync(window, "Löschen");
+        await AnswerAsync(window, "Löschen");
         await Until(() => window.Current is HomeworkPage && place.Server.Find("homework", 1) is null);
     });
 
@@ -287,7 +319,7 @@ public sealed class WorkTests : WindowTest
         Assert.DoesNotContain("Bearbeiten", Buttons(window));
         Assert.DoesNotContain("Aus der Gruppe nehmen", Buttons(window));
         await PressAsync(window, "Ausblenden");
-        await ConfirmAsync(window, "Ausblenden");
+        await AnswerAsync(window, "Ausblenden");
         await Until(() => window.Current is HomeworkPage && place.Server.Find("homework", 8) is null);
         // Who only reads in the group is not offered to share with it.
         window.Current!.New();
@@ -404,7 +436,7 @@ public sealed class WorkTests : WindowTest
         // The title nobody has typed stands there as a proposal.
         Assert.Contains(Boxes(window), box => box.Watermark == "Physik: Test" && string.IsNullOrEmpty(box.Text));
         await PressAsync(window, "Arbeit löschen");
-        await ConfirmAsync(window, "Löschen");
+        await AnswerAsync(window, "Löschen");
         await Until(() => window.Current is ExamsPage && place.Server.Find("exams", saved.Id("id")) is null);
         await Says(window, "Quadratische Funktionen");
         Choice<long?>(window, "Fach").Choose(8);
@@ -426,7 +458,6 @@ public sealed class WorkTests : WindowTest
 
     private static Task Work(string language, Func<TestPlace, MainWindow, Task> walk, bool isStudent = false, Action<FakeStudy>? before = null) => Run(language, (place, _, window) => walk(place, window), isStudent, before);
 
-    private static void Narrow(Window window) => (window.Width, window.Height) = (window.MinWidth, window.MinHeight);
     private static List<string?> Buttons(Window window) => [.. window.GetVisualDescendants().OfType<Button>().Where(button => button.IsEffectivelyVisible).Select(Name)];
     private static CheckBox Box(Window window, string words) => window.GetVisualDescendants().OfType<CheckBox>().Single(box => box.Content as string == words);
     private static ToggleSwitch Toggle(Window window) => window.GetVisualDescendants().OfType<ToggleSwitch>().Single();
@@ -447,12 +478,6 @@ public sealed class WorkTests : WindowTest
 
     private static string? Hint(Control control) => control.FindAncestorOfType<MatFormField>()?.Hint;
     private static JsonObject? Asked(TestPlace place, string method, string path) => place.Server.Asked.LastOrDefault(one => one.Method == method && one.Path == path) is { Body: { Length: > 0 } body } ? JsonNode.Parse(body)!.AsObject() : null;
-
-    private static async Task ConfirmAsync(Window window, string answer)
-    {
-        await Until(() => window.OwnedWindows.OfType<ConfirmDialog>().Any());
-        await PressAsync(window.OwnedWindows.OfType<ConfirmDialog>().Single(), answer);
-    }
 
     /// <summary>A file somebody drops on the window; Avalonia lets nobody else write one.</summary>
     public class DroppedFile : DispatchProxy

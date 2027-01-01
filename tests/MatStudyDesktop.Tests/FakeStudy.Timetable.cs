@@ -95,7 +95,6 @@ internal sealed partial class FakeStudy
 
     private IEnumerable<JsonObject> OfTerm(string table) => Rows(table).Where(row => row.Id("term") == TermId);
     private static JsonObject SubjectOf(JsonObject row) => row["subject"] as JsonObject ?? [];
-    private static DateOnly MondayOf(DateOnly day) => day.AddDays(-(((int)day.DayOfWeek + 6) % 7));
     private JsonObject? TermOn(DateOnly day) => Rows("terms").Find(term => term.Day("start") <= day && day <= term.Day("end"));
     private JsonObject? FreeOn(DateOnly day) => Rows("free").Find(free => free.Day("start") <= day && day <= free.Day("end"));
     private static bool IsInside(DateOnly day, JsonObject term) => (term.Day("lecturesFrom") ?? term.Day("start")) <= day && day <= (term.Day("lecturesTo") ?? term.Day("end"));

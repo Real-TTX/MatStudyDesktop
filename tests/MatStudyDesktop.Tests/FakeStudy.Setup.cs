@@ -97,7 +97,7 @@ internal sealed partial class FakeStudy
         var term = old ?? new JsonObject { ["id"] = New() };
         var hasLetters = json.Int("weeks") > 1;
         // The letter belongs to a week: without a new one both stay.
-        var monday = json.Int("thisWeek") is null && old?.Text("weekMonday") is { } known ? known : Text(Today.AddDays(-(((int)Today.DayOfWeek + 6) % 7)));
+        var monday = json.Int("thisWeek") is null && old?.Text("weekMonday") is { } known ? known : Text(MondayOf(Today));
         JsonNode? letter = hasLetters ? json.Int("thisWeek") ?? old?.Int("thisWeek") ?? 1 : null;
         term.With(json.Fields("name", "start", "end", "lecturesFrom", "lecturesTo", "scale", "tendency", "weeks", "skipFree"));
         (term["thisWeek"], term["weekMonday"]) = (letter, hasLetters ? monday : null);

@@ -5,7 +5,6 @@ using MatDesktop;
 using MatStudyDesktop.Controls;
 using MatStudyDesktop.Core.Models;
 using MatStudyDesktop.Dialogs;
-using Choices = MatStudyDesktop.Controls.Choices;
 
 namespace MatStudyDesktop.Pages;
 
@@ -16,9 +15,6 @@ internal static class LessonWords
     public static string Edit => Words.Pick(T("Stunde bearbeiten", "Edit lesson"), T("Veranstaltung bearbeiten", "Edit class"));
     public static string Extra => Words.Pick(T("Zusätzliche Stunde", "Extra lesson"), T("Zusätzlicher Termin", "Extra class"));
     public static string Times => Words.Pick(T("Stundenzeiten", "Lesson times"), T("Zeitblöcke", "Time slots"));
-    public static string Teacher => Words.Pick(T("Lehrkraft", "Teacher"), T("Dozent/in", "Lecturer"));
-    public static string NewSubject => Words.Pick(T("Neues Fach", "New subject"), T("Neues Modul", "New module"));
-    public static string NewHomework => Words.Pick(T("Neue Hausaufgabe", "New homework"), T("Neue Aufgabe", "New assignment"));
     public static string Period(int number) => Words.Pick(F("{0}. Stunde", "Period {0}", number), F("Block {0}", "Slot {0}", number));
     public static string Periods(int from, int to) => from == to ? Period(from) : Words.Pick(F("{0}.–{1}. Stunde", "Periods {0}–{1}", from, to), F("Block {0}–{1}", "Slots {0}–{1}", from, to));
     public static string Outside(DateOnly from, DateOnly to) => Words.Pick(F("Unterricht ist vom {0} bis {1}.", "Lessons are from {0} to {1}.", Date(from), Date(to)), F("Veranstaltungen sind vom {0} bis {1}.", "Classes are from {0} to {1}.", Date(from), Date(to)));
@@ -82,27 +78,24 @@ internal sealed class WhenField : Grid
     private void Show() => (_last.IsVisible, _own.IsVisible) = (_from.Chosen is not null, _from.Chosen is null);
 }
 
-/// <summary>A form about a lesson: it asks for the subjects and the times first, and once it is shown it belongs to whoever types in it.</summary>
+/// <summary>A form about a lesson: it asks for the subjects and the times first.</summary>
 internal abstract class LessonFormPage : Page
 {
-    private bool _isShown;
-
     protected LessonFormPage(MainWindow window, string title, Action back) : base(window, title)
     {
         GoBack = back;
-        Frame.SetFooter(new MatActionBar { Children = { Back(back) } });
+        Foot(back);
     }
 
     protected Action GoBack { get; }
     protected List<Subject> Subjects { get; private set; } = [];
     protected List<Period> Periods { get; private set; } = [];
 
-    public override Task LoadAsync() => _isShown ? Task.CompletedTask : TryAsync(async () =>
+    public override Task LoadAsync() => OnceAsync(async () =>
     {
         await AskAsync();
-        _isShown = true;
-        Draw();
-    }, isAsking: true);
+        return true;
+    }, _ => Draw());
 
     protected virtual async Task AskAsync() => (Subjects, Periods) = (await KnownAsync(Study.Subjects()), await KnownAsync(Study.Periods()));
     protected abstract void Draw();
@@ -130,7 +123,7 @@ internal abstract class LessonFormPage : Page
     {
         var where = new TextBox { Text = room ?? "", MaxLength = 40 };
         var who = new TextBox { Text = teacher ?? "", MaxLength = 80 };
-        return (where, who, MatFormFields.Pair(Fields.Add("room", T("Raum", "Room"), where), Fields.Add("teacher", LessonWords.Teacher, who)));
+        return (where, who, MatFormFields.Pair(Fields.Add("room", T("Raum", "Room"), where), Fields.Add("teacher", Words.Teacher, who)));
     }
 
     protected void Propose(Choice<long?> subject, TextBox room, TextBox teacher)
@@ -147,8 +140,6 @@ internal abstract class LessonFormPage : Page
     /// <summary>Only a university asks for it: “lesson” is the word of a school.</summary>
     protected static Choice<LessonKind> KindOf(LessonKind? chosen) =>
         new(T("Art", "Kind"), Enum.GetValues<LessonKind>().Where(kind => kind != LessonKind.Lesson || chosen == kind).Select(kind => (kind, Words.Of(kind))), chosen ?? LessonKind.Lecture);
-
-    protected static string? Typed(TextBox box) => box.Text?.Trim() is { Length: > 0 } text ? text : null;
 
     /// <summary>Homework that is due with a lesson that does not take place goes along, if the person wants it.</summary>
     internal static async Task MoveHomeworkAsync(MainWindow window, ChangeResult result, long subject, DateOnly date, CancellationToken cancellationToken)
@@ -191,7 +182,7 @@ internal sealed class LessonPage : LessonFormPage
         // From this day on only when there are days before it.
         DateOnly? from = item is not null && _day > Term.Start && _day <= Term.End ? _day : null;
         var scope = new Choice<bool>(T("Ändern", "Change"), [(true, F("Ab {0}", "From {0} on", Words.ShortDay(_day))), (false, T("Immer", "Always"))], from is not null);
-        var subject = new Choice<long?>(Words.Subject, [.. Subjects.Select(one => ((long?)one.Id, one.Name)), (null, LessonWords.NewSubject + " …")], item?.Subject ?? Subjects.FirstOrDefault()?.Id) { IsTextSearchEnabled = true };
+        var subject = new Choice<long?>(Words.Subject, [.. Subjects.Select(one => ((long?)one.Id, one.Name)), (null, Words.NewSubject + " …")], item?.Subject ?? Subjects.FirstOrDefault()?.Id) { IsTextSearchEnabled = true };
         if (item is null && Subjects.Count > 0) Unchosen(subject);
         var name = new TextBox { MaxLength = 80 };
         var weekday = new Choice<int>(T("Wochentag", "Weekday"), Rule.Week.Select((day, at) => (at + 1, Culture.DateTimeFormat.GetDayName(day))), item?.Weekday ?? _place.Weekday);
@@ -209,7 +200,7 @@ internal sealed class LessonPage : LessonFormPage
 
         var form = new StackPanel { Spacing = 16 };
         if (from is not null) form.Children.Add(Fields.Add("fromDay", T("Ändern", "Change"), scope));
-        var newSubject = Fields.Add("newSubject", LessonWords.NewSubject, name);
+        var newSubject = Fields.Add("newSubject", Words.NewSubject, name);
         form.Children.Add(MatFormFields.Pair(Subjects.Count > 0 ? Fields.Add("subject", Words.Subject, subject) : newSubject, Fields.Add("weekday", T("Wochentag", "Weekday"), weekday)));
         if (Subjects.Count > 0) form.Children.Add(newSubject);
         form.Children.Add(when);
@@ -234,7 +225,7 @@ internal sealed class LessonPage : LessonFormPage
         subject.SelectionChanged += (_, _) =>
         {
             Show();
-            if (IsNew()) Ui.Post(() => name.Focus());
+            if (IsNew()) Begin(name);
         };
         isLimited.IsCheckedChanged += (_, _) => Show();
         Show();
@@ -244,17 +235,17 @@ internal sealed class LessonPage : LessonFormPage
             var isNew = IsNew();
             var chosen = weeks.Select((chip, at) => (chip, at)).Where(pair => pair.chip.IsOn).Select(pair => pair.at + 1).ToList();
             long? known = isNew ? null : Chosen(subject);
-            if (isNew && Typed(name) is null) throw new FormException("newSubject", T("Bitte dieses Feld ausfüllen.", "Please fill in this field."));
+            if (isNew && Typed.Filled(name) is null) throw new FormException("newSubject", T("Bitte dieses Feld ausfüllen.", "Please fill in this field."));
             var (begin, till) = when.Times;
             if (Term.Weeks > 1 && chosen.Count == 0) throw new FormException("weeks", T("Wähle mindestens eine Woche.", "Choose at least one week."));
-            var input = new LessonInput(known, isNew ? Typed(name) : null, weekday.Chosen, null, null, begin, till, Term.Weeks <= 1 ? item?.Weeks ?? [] : chosen.Count == Term.Weeks ? [] : chosen, Typed(room), Typed(teacher),
+            var input = new LessonInput(known, isNew ? Typed.Filled(name) : null, weekday.Chosen, null, null, begin, till, Term.Weeks <= 1 ? item?.Weeks ?? [] : chosen.Count == Term.Weeks ? [] : chosen, Typed.Filled(room), Typed.Filled(teacher),
                 Words.IsUniversity ? kind.Chosen : item?.Kind ?? LessonKind.Lesson, limits.IsVisible ? first.Value : null, limits.IsVisible ? last.Value : null, scope.Chosen ? from : null);
             var saved = await Study.SaveLessonAsync(item?.Id, input, Left);
             Window.Memory.TimetableDay = Words.Monday(_day).AddDays(saved.Weekday - 1);
             return saved;
         }
 
-        Frame.Body = MatPage.FormBody(form);
+        Scroll(form);
         var save = Save(SaveAsync, _done);
         if (item is null)
         {
@@ -274,7 +265,7 @@ internal sealed class LessonPage : LessonFormPage
             }, T("Speichern und weiter", "Save and next"), "plus");
             (next.IsDefault, next.Theme) = (false, null);
             Frame.SetFooter(MatPage.FormActions(save, next, null, Back(GoBack)));
-            Ui.Post(() => (Subjects.Count > 0 ? (Control)subject : name).Focus());
+            Begin(Subjects.Count > 0 ? (Control)subject : name);
         }
         else Frame.SetFooter(MatPage.FormActions(save, Back(GoBack), Ui.Danger("trash", T("Löschen", "Delete"), async () =>
         {
@@ -306,7 +297,7 @@ internal sealed class SlotPage : Page
     {
         (_slot, _back) = (slot, back);
         Frame.AddHeaderButton(_state);
-        Frame.SetFooter(new MatActionBar { Children = { Back(back) } });
+        Foot(back);
     }
 
     /// <summary>As it would be without a change.</summary>
@@ -346,28 +337,28 @@ internal sealed class SlotPage : Page
         Frame.Title = _slot.Subject.Name;
         _state.Content = Rows.StateOf(_slot);
         var (from, to) = WhenField.Find(periods, _slot.Start, _slot.End);
-        List<MatFact> facts = [new(T("Wann", "When"), Words.LongDay(_slot.Date) + "\n" + Words.Times(_slot.Start, _slot.End) + (from is { } one && to is { } other ? ", " + LessonWords.Periods(one, other) : ""))];
+        List<MatFact?> facts = [new(T("Wann", "When"), Words.LongDay(_slot.Date) + "\n" + Words.Times(_slot.Start, _slot.End) + (from is { } one && to is { } other ? ", " + LessonWords.Periods(one, other) : ""))];
         if (plan is not null && (plan.Day, plan.Lesson.Start, plan.Lesson.End) != (_slot.Date, _slot.Start, _slot.End))
             facts.Add(new MatFact(T("Geplant", "Planned"), (plan.Day == _slot.Date ? "" : Words.ShortDay(plan.Day) + ", ") + Words.Times(plan.Lesson.Start, plan.Lesson.End)));
         if (plan is not null && plan.Subject != _slot.Subject.Name) facts.Add(new MatFact(Words.Subject, With(_slot.Subject.Name, plan.Subject)));
         if (_slot.Room is { Length: > 0 } room) facts.Add(new MatFact(T("Raum", "Room"), With(room, plan?.Room)));
-        if (_slot.Teacher is { Length: > 0 } teacher) facts.Add(new MatFact(LessonWords.Teacher, With(teacher, plan?.Teacher)));
+        if (_slot.Teacher is { Length: > 0 } teacher) facts.Add(new MatFact(Words.Teacher, With(teacher, plan?.Teacher)));
         if (_slot.Kind != LessonKind.Lesson) facts.Add(new MatFact(T("Art", "Kind"), Words.Of(_slot.Kind)));
         if (_slot.Note is { Length: > 0 } note) facts.Add(new MatFact(T("Notiz", "Note"), note));
 
-        var what = new StackPanel { Spacing = 14, Children = { Ui.Card(new MatFacts { LabelWidth = 100, Facts = facts, Margin = new Thickness(0, -10) }) } };
+        var what = new StackPanel { Spacing = 16, Children = { Facts(facts) } };
         if (Study.Has("homework") && (plan?.Lesson.Subject ?? _slot.Subject.Id) is { } subject)
         {
             // Due with this lesson when it is still to come, else with the next one.
             DateOnly? due = _slot.TakesPlace && _slot.Date > Words.Today ? _slot.Date : null;
-            var add = Ui.Link(LessonWords.NewHomework, () => Window.Open(Place.Homework, () => new HomeworkForm(Window, null, Again, subject, due)));
+            var add = Ui.Link(Words.NewHomework, () => Window.Open(Place.Homework, () => new HomeworkForm(Window, null, Again, subject, due)));
             what.Children.Add(Rows.Card("check-square", Words.Homework, homework.Count == 0 ? [Rows.Nothing(T("Nichts ist dafür fällig.", "Nothing is due with it."))] : homework.Select(item => Rows.Homework(item, done => Run(async () =>
             {
-                await Study.CheckHomeworkAsync(item.Id, done, Left);
+                await Study.CheckHomeworkAsync(item.Id, done);
                 await LoadAsync();
             }), () => Window.Open(Place.Homework, () => new HomeworkView(Window, item.Id, Again)), showsDue: false)), add));
         }
-        var ways = new StackPanel { Spacing = 14 };
+        var ways = new StackPanel { Spacing = 16 };
         if (_slot.Lesson is { } lesson)
         {
             List<Control> day = [];
@@ -395,7 +386,7 @@ internal sealed class SlotPage : Page
                 }))
             ]));
         }
-        Frame.Body = MatPage.FormBody(new SideBySide(what, ways, smallest: 660), 1080);
+        Scroll(new SideBySide(what, ways, 660), Wide);
     }
 
     private void Again() => Window.Open(Place.Timetable, () => new SlotPage(Window, _slot, _back));
@@ -434,7 +425,7 @@ internal sealed class ChangePage : LessonFormPage
 
     protected override void Draw()
     {
-        var subject = Choices.Subject(Subjects, _slot.Subject.Id, null);
+        var subject = CommonChoices.Subject(Subjects, _slot.Subject.Id, null);
         var day = new MatDateField(T("Neuer Tag", "New day"));
         day.Show(_slot.Date);
         var when = new WhenField(Fields, Periods, _slot.Start, _slot.End);
@@ -446,12 +437,12 @@ internal sealed class ChangePage : LessonFormPage
         if (_kind == ChangeKind.Moved) form.Children.Add(Fields.Add("newDate", T("Neuer Tag", "New day"), day));
         else if (isKnown) form.Children.Add(Fields.Add("subject", Words.Subject, subject));
         form.Children.AddRange([when, where, Fields.Add("note", T("Notiz", "Note"), note)]);
-        Frame.Body = MatPage.FormBody(form);
+        Scroll(form);
         Frame.SetFooter(MatPage.FormActions(Save(async () =>
         {
             var (start, end) = when.Times;
             var to = _kind == ChangeKind.Moved ? day.Value : null;
-            var result = await Study.ChangeLessonAsync(_slot.Lesson!.Value, _slot.PlannedDate, new ChangeInput(_kind, to, start, end, _kind == ChangeKind.Changed && isKnown ? subject.Chosen : null, Typed(room), Typed(teacher), Typed(note)), Left);
+            var result = await Study.ChangeLessonAsync(_slot.Lesson!.Value, _slot.PlannedDate, new ChangeInput(_kind, to, start, end, _kind == ChangeKind.Changed && isKnown ? subject.Chosen : null, Typed.Filled(room), Typed.Filled(teacher), Typed.Filled(note)), Left);
             if (_planned is { } planned) await MoveHomeworkAsync(Window, result, planned, _slot.PlannedDate, Left);
             Window.Memory.TimetableDay = to ?? _slot.PlannedDate;
         }, _done), Back(GoBack)));
@@ -471,7 +462,7 @@ internal sealed class ExtraLessonPage : LessonFormPage
 
     protected override void Draw()
     {
-        var subject = Choices.Subject(Subjects, _slot?.Subject.Id, null);
+        var subject = CommonChoices.Subject(Subjects, _slot?.Subject.Id, null);
         if (_slot is null) Unchosen(subject);
         var day = new MatDateField(T("Tag", "Day"));
         day.Show(_day);
@@ -484,16 +475,16 @@ internal sealed class ExtraLessonPage : LessonFormPage
         var form = new StackPanel { Spacing = 16, Children = { MatFormFields.Pair(Fields.Add("subject", Words.Subject, subject), Fields.Add("date", T("Tag", "Day"), day)), when, where } };
         if (Words.IsUniversity) form.Children.Add(Fields.Add("lessonKind", T("Art", "Kind"), kind));
         form.Children.Add(Fields.Add("note", T("Notiz", "Note"), note));
-        Frame.Body = MatPage.FormBody(form);
+        Scroll(form);
         Frame.SetFooter(MatPage.FormActions(Save(async () =>
         {
             var chosen = Chosen(subject);
             var (from, to) = when.Times;
-            var result = await Study.SaveExtraAsync(_slot?.Change, new ExtraInput(day.Value ?? _day, from, to, chosen, Words.IsUniversity ? kind.Chosen : _slot?.Kind ?? LessonKind.Lesson, Typed(room), Typed(teacher), Typed(note)), Left);
+            var result = await Study.SaveExtraAsync(_slot?.Change, new ExtraInput(day.Value ?? _day, from, to, chosen, Words.IsUniversity ? kind.Chosen : _slot?.Kind ?? LessonKind.Lesson, Typed.Filled(room), Typed.Filled(teacher), Typed.Filled(note)), Left);
             if (_slot?.Subject.Id is { } before) await MoveHomeworkAsync(Window, result, before, _slot.Date, Left);
             Window.Memory.TimetableDay = day.Value ?? _day;
         }, _done), Back(GoBack)));
-        if (_slot is null) Ui.Post(() => subject.Focus());
+        if (_slot is null) Begin(subject);
     }
 }
 
@@ -509,31 +500,28 @@ internal sealed class PeriodsPage : Page
     private readonly StackPanel _list = new() { Spacing = 8 };
     private readonly Button _add;
     private readonly List<(MatFormField Line, TextBox Number, TimeField Start, TimeField End)> _rows = [];
-    private bool _isShown;
     private int _next;
 
     public PeriodsPage(MainWindow window, Action back) : base(window, LessonWords.Times)
     {
         _back = back;
         _add = Ui.Button("plus", Words.Pick(T("Weitere Stunde", "Another lesson"), T("Weiterer Block", "Another slot")), Add).AtLeft();
-        Frame.SetFooter(new MatActionBar { Children = { Back(back) } });
+        Foot(back);
     }
 
-    public override Task LoadAsync() => _isShown ? Task.CompletedTask : TryAsync(async () =>
+    public override Task LoadAsync() => OnceAsync(() => KnownAsync(Study.Periods()), Show);
+
+    private void Show(List<Period> periods)
     {
-        var periods = await KnownAsync(Study.Periods());
-        _isShown = true;
         // Most schools and universities need to change little of these.
         if (periods.Count == 0) periods = [.. (Words.IsUniversity ? University : School).Select((one, at) => new Period(at + 1, TimeOnly.Parse(one.Start, System.Globalization.CultureInfo.InvariantCulture), TimeOnly.Parse(one.End, System.Globalization.CultureInfo.InvariantCulture)))];
         var head = Line(new TextBlock { Text = T("Nr.", "No.") }, new TextBlock { Text = T("Von", "From") }, new TextBlock { Text = T("Bis", "To") }, null);
         foreach (var text in head.Children.OfType<TextBlock>()) text.Themed("MatText.FieldLabel").Margin = new Thickness(2, 0, 0, 0);
         foreach (var period in periods) Put(period.Number, period.Start, period.End);
         var all = Fields.Add("periods", "", new StackPanel { Spacing = 10, Children = { _list, _add } }.Named(LessonWords.Times));
-        var card = Ui.Card(new StackPanel { Spacing = 10, Children = { head, all } }, 20);
-        card.VerticalAlignment = VerticalAlignment.Top;
-        Frame.Body = MatPage.FormBody(card, 460);
+        Scroll(Ui.Card(new StackPanel { Spacing = 10, Children = { head, all } }, 20), 460);
         Frame.SetFooter(MatPage.FormActions(Save(SaveAsync, _back), Back(_back)));
-    }, isAsking: true);
+    }
 
     private static Grid Line(Control number, Control start, Control end, Control? gone)
     {
@@ -568,7 +556,7 @@ internal sealed class PeriodsPage : Page
             ? (NumberOf(last.Number) + 1 ?? _rows.Count + 1, to.AddMinutes(5), to.AddMinutes(5).Add(to - from)) : (_rows.Count + 1, new TimeOnly(8, 0), new TimeOnly(8, 45));
         if (end <= start) (start, end) = (new TimeOnly(23, 0), new TimeOnly(23, 45));
         Put(number, start, end);
-        Ui.Post(() => _rows[^1].Start.Focus());
+        Begin(_rows[^1].Start);
     }
 
     private static int? NumberOf(TextBox box) => int.TryParse(box.Text, out var number) ? number : null;

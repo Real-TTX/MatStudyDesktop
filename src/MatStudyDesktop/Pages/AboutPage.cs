@@ -51,8 +51,7 @@ internal sealed class AboutPage : Page
                     "© Matthias Schmoldt. Design and icons: MatDesign (icons: Lucide, ISC license). Avalonia, SkiaSharp and .NET (MIT)."), "MatText.Faint")
             }
         }, 24);
-        card.VerticalAlignment = VerticalAlignment.Top;
-        Frame.Body = MatPage.FormBody(card, 680);
+        Scroll(card);
         Frame.SetFooter(new MatActionBar { Children = { Ui.Button("external", T("Projekt auf GitHub", "Project on GitHub"), () => Ui.OpenExternal(Repository)), Ui.Button("back", T("Zurück", "Back"), () => window.Go(Place.Today)) } });
     }
 

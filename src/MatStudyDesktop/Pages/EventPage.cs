@@ -1,4 +1,3 @@
-using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -15,26 +14,28 @@ internal sealed class EventPage : Page
     private readonly long? _id;
     private readonly Action _back;
     private readonly DateOnly _day;
-    private bool _isShown;
 
     /// <summary>A new one.</summary>
-    public EventPage(MainWindow window, DateOnly day, Action back) : base(window, T("Neuer Termin", "New event")) => (_day, _back) = (day, back);
+    public EventPage(MainWindow window, DateOnly day, Action back) : base(window, T("Neuer Termin", "New event"))
+    {
+        (_day, _back) = (day, back);
+        Foot(back);
+    }
 
     /// <param name="date">Of a series: the time that was opened.</param>
     public EventPage(MainWindow window, long id, DateOnly date, Action back) : base(window, T("Termin", "Event"))
     {
         (_id, _day, _back) = (id, date, back);
-        Frame.SetFooter(new MatActionBar { Children = { Back(back) } });
+        Foot(back);
     }
 
-    // Once it is shown it belongs to whoever types in it.
-    public override Task LoadAsync() => _isShown ? Task.CompletedTask : TryAsync(async () =>
+    public override Task LoadAsync() => IsShown ? Task.CompletedTask : TryAsync(async () =>
     {
         var item = _id is { } id ? await KnownAsync(Study.Event(id)) : null;
         if (item is { CanEdit: false }) { Read(item); return; }
         var subjects = await KnownAsync(Study.Subjects());
-        if (_isShown) return;
-        _isShown = true;
+        if (IsShown) return;
+        IsShown = true;
         Edit(item, subjects);
     }, isAsking: _id is null);
 
@@ -49,21 +50,17 @@ internal sealed class EventPage : Page
     {
         var (first, last) = DaysOf(item);
         static string At(DateOnly day, TimeOnly? time) => time is { } at ? $"{Words.LongDay(day)}, {Words.Time(at)}" : Words.LongDay(day);
-        List<MatFact> facts = [new(T("Wann", "When"), first == last ? At(first, item.StartTime) + (item.EndTime is { } end && end != item.StartTime ? " – " + Words.Time(end) : "") : $"{At(first, item.StartTime)} – {At(last, item.EndTime)}")];
+        List<MatFact?> facts = [new(T("Wann", "When"), first == last ? At(first, item.StartTime) + (item.EndTime is { } end && end != item.StartTime ? " – " + Words.Time(end) : "") : $"{At(first, item.StartTime)} – {At(last, item.EndTime)}")];
         if (item.RuleText is { Length: > 0 } rule) facts.Add(new MatFact(T("Wiederholen", "Repeat"), rule));
         if (item.Location is { Length: > 0 } place) facts.Add(new MatFact(T("Wo", "Where"), place));
         if (item.Subject is { } subject) facts.Add(new MatFact(Words.Subject, subject.Name));
         if (item.Reminder is not null) facts.Add(new MatFact(T("Erinnerung", "Reminder"), Words.Reminder(item.Reminder)));
-        if (item.Shared is { } shared) facts.Add(new MatFact(T("Gruppe", "Group"), F("{0}, von {1}", "{0}, by {1}", shared.GroupName, shared.Name)));
+        facts.Add(SharedFact(item.Shared));
         if (item.Notes is { Length: > 0 } notes) facts.Add(new MatFact(T("Notizen", "Notes"), notes));
         Frame.Title = item.Title;
-        var card = Ui.Card(new MatFacts { LabelWidth = 120, Facts = facts });
-        card.VerticalAlignment = VerticalAlignment.Top;
-        Frame.Body = MatPage.FormBody(card, 680);
-        Frame.SetFooter(new MatActionBar { Children = { Back(_back) } }, item.Shared is { CanUnshare: true } group ? Unshare(item.Id, group) : null);
+        Scroll(Facts(facts));
+        Foot(_back, Unshare(item.Shared, () => Study.UnshareEventAsync(item.Id, Left), _back));
     }
-
-    private Button Unshare(long id, SharedBy group) => Delete(T("Aus der Gruppe nehmen", "Remove from the group"), F("In „{0}“ sieht ihn dann niemand mehr.", "Nobody sees it in “{0}” any more.", group.GroupName), () => Study.UnshareEventAsync(id, Left), _back, T("Herausnehmen", "Remove"));
 
     private void Edit(EventDetail? item, List<Subject> subjects)
     {
@@ -79,13 +76,12 @@ internal sealed class EventPage : Page
         var endTime = new TimeField(T("Ende, Uhrzeit", "End, time"), item is null ? new TimeOnly(hour + 1, 0) : item.StartTime is null ? new TimeOnly(16, 0) : item.EndTime);
         var place = new TextBox { Text = item?.Location ?? "", MaxLength = 200 };
         var notes = new TextBox { Text = item?.Notes ?? "", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 84, MaxLength = 4000 };
-        var rule = new RuleField(item?.Rule, first);
+        // A series with a part this program does not know is shown and not changed.
+        var rule = item?.Rule is { } text && Rule.Parse(text) is null ? null : new RuleField(item?.Rule, first);
+        var repeats = (Control?)rule ?? new MatFormField { Label = T("Wiederholen", "Repeat"), Content = Ui.Text(item!.RuleText ?? "") };
         var reminder = new Choice<int?>(T("Erinnerung", "Reminder"), Reminders.Append(item?.Reminder ?? 0).Distinct().Order().Select(minutes => ((int?)minutes, Words.Reminder(minutes))).Prepend((null, Words.Reminder(null))), item is null ? 60 : item.Reminder);
-        // The subject of another term is none of the list, and stays.
-        List<(long?, string)> choices = [(null, T("Keins", "None")), .. subjects.Select(subject => ((long?)subject.Id, subject.Name))];
-        if (item?.Subject is { Id: var chosen } known && subjects.TrueForAll(subject => subject.Id != chosen)) choices.Add((chosen, known.Name));
-        var about = new Choice<long?>(Words.Subject, choices, item?.Subject?.Id);
-        var group = Controls.Choices.Group(Study, item?.Shared?.Group);
+        var about = CommonChoices.Subject(subjects, item?.Subject?.Id, CommonChoices.None, item?.Subject);
+        var group = CommonChoices.Group(Study, item?.Shared?.Group);
         var isSeries = item?.Rule is not null;
         var scope = new Choice<SeriesScope>(T("Gilt für", "Applies to"),
             [(SeriesScope.One, T("Nur diesen Termin", "Only this event")), (SeriesScope.Following, T("Diesen und alle folgenden", "This and the following")), (SeriesScope.All, T("Die ganze Serie", "All of the series"))], SeriesScope.One);
@@ -95,7 +91,7 @@ internal sealed class EventPage : Page
         if (isSeries) form.Children.Add(Fields.Add("scope", T("Gilt für", "Applies to"), scope));
         form.Children.Add(MatFormFields.Pair(Fields.Add("start", T("Beginn", "Start"), When(start, startTime)), Fields.Add("end", T("Ende", "End"), When(end, endTime))));
         form.Children.Add(MatFormFields.SwitchRow(T("Ganztägig", "All day"), null, isAllDay, isLast: true));
-        form.Children.Add(rule);
+        form.Children.Add(repeats);
         form.Children.Add(MatFormFields.Pair(Fields.Add("location", T("Wo?", "Where?"), place), Fields.Add("reminder", T("Erinnerung", "Reminder"), reminder)));
         var hasGroups = group.ItemCount > 1;
         var subjectField = Fields.Add("subject", Words.Subject, about);
@@ -105,7 +101,7 @@ internal sealed class EventPage : Page
         void Show()
         {
             (startTime.IsVisible, endTime.IsVisible) = (isAllDay.IsChecked != true, isAllDay.IsChecked != true);
-            rule.IsVisible = !isSeries || scope.Chosen != SeriesScope.One;
+            repeats.IsVisible = !isSeries || scope.Chosen != SeriesScope.One;
         }
         isAllDay.IsCheckedChanged += (_, _) => Show();
         scope.SelectionChanged += (_, _) => Show();
@@ -116,7 +112,7 @@ internal sealed class EventPage : Page
             if (day is not { } to) return;
             end.Show((end.Value ?? to).AddDays(to.DayNumber - before.DayNumber));
             before = to;
-            rule.Starts(to);
+            rule?.Starts(to);
         };
         var beforeTime = startTime.Time;
         startTime.LostFocus += (_, _) =>
@@ -135,17 +131,17 @@ internal sealed class EventPage : Page
             var isTimed = isAllDay.IsChecked != true;
             if (isTimed && startTime.Time is null) throw new FormException("start", T("Gib eine Uhrzeit ein, zum Beispiel 17:00.", "Enter a time, for example 17:00."));
             if (isTimed && !endTime.IsValid) throw new FormException("end", T("Gib eine Uhrzeit ein, zum Beispiel 18:30.", "Enter a time, for example 18:30."));
-            var input = new EventInput(title.Text ?? "", start.Value ?? first, isTimed ? startTime.Time : null, end.Value, isTimed ? endTime.Time : null, place.Text ?? "", notes.Text ?? "", rule.Text, about.Chosen, group.Chosen, reminder.Chosen);
+            var input = new EventInput(title.Text ?? "", start.Value ?? first, isTimed ? startTime.Time : null, end.Value, isTimed ? endTime.Time : null, place.Text ?? "", notes.Text ?? "", rule is null ? item!.Rule : rule.Text, about.Chosen, group.Chosen, reminder.Chosen);
             if (item is null) await Study.AddEventAsync(input, Left);
             else await Study.SaveEventAsync(item.Id, input, _day, isSeries ? scope.Chosen : SeriesScope.All, Left);
             Window.Memory.CalendarDay = input.Start;
         }
 
         Frame.Title = item is null ? T("Neuer Termin", "New event") : T("Termin bearbeiten", "Edit event");
-        Frame.Body = MatPage.FormBody(form);
+        Scroll(form);
         Frame.SetFooter(MatPage.FormActions(Save(SaveAsync, _back), Back(_back), item is null ? null : Delete(T("Termin löschen", "Delete event"),
             isSeries ? T("Gelöscht wird, was oben unter „Gilt für“ gewählt ist.", "What is chosen above under “Applies to” is deleted.") : item.Shared is null ? T("Er ist dann weg.", "It is gone then.") : T("Er verschwindet bei allen.", "It disappears for everybody."),
             () => Study.DeleteEventAsync(item.Id, _day, isSeries ? scope.Chosen : SeriesScope.All, Left), _back)));
-        if (item is null) Ui.Post(() => title.Focus());
+        if (item is null) Begin(title);
     }
 }

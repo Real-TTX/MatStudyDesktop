@@ -1,4 +1,3 @@
-using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -38,21 +37,6 @@ internal static class Scales
     public static string Say(string value) => value switch { "passed" => T("Bestanden", "Passed"), "failed" => T("Nicht bestanden", "Not passed"), _ => value };
 }
 
-/// <summary>Numbers as a person types them: "1,5" or "1.5".</summary>
-internal static class Typed
-{
-    /// <returns>null for an empty field.</returns>
-    public static decimal? Number(TextBox box, string field)
-    {
-        var typed = (box.Text ?? "").Trim().Replace(',', '.');
-        if (typed.Length == 0) return null;
-        return decimal.TryParse(typed, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var number) ? number : throw new FormException(field, T("Bitte eine Zahl eingeben.", "Please enter a number."));
-    }
-
-    public static int? Whole(TextBox box, string field) => Number(box, field) is not { } number ? null : number == Math.Floor(number) && number < 10000 ? (int)number : throw new FormException(field, T("Bitte eine ganze Zahl eingeben.", "Please enter a whole number."));
-    public static string Text(decimal? number) => number?.ToString("0.##", Culture) ?? "";
-}
-
 /// <summary>What the pages about grades have in common.</summary>
 internal static class GradeViews
 {
@@ -60,15 +44,6 @@ internal static class GradeViews
 
     /// <summary>An average as the server writes it, or a quiet line for none.</summary>
     public static TextBlock Average(string? average, double size, string colour = "Mat.Text") => average is null ? Big("–", MatTokens.Type.FsXl).Use(TextBlock.ForegroundProperty, "Mat.TextFaint") : Big(average, size).Use(TextBlock.ForegroundProperty, colour);
-
-    /// <summary>Something in front, a title, a quiet line below and something at the end, for a line one can press.</summary>
-    public static Grid Row(Control lead, string title, string details, Control? end = null)
-    {
-        var row = Ui.Row(lead, title, details, end);
-        row.Margin = default;
-        ((TextBlock)((Panel)row.Children[1]).Children[0]).Use(TextBlock.ForegroundProperty, "Mat.Text").FontWeight = FontWeight.Medium;
-        return row;
-    }
 
     /// <summary>What there is to say about a subject: passed or not, and the target.</summary>
     public static IEnumerable<Control> Pills(SubjectAverage item)
@@ -85,12 +60,6 @@ internal static class GradeViews
         List<string> details = [item.Count == 0 ? T("noch keine Note", "no grade yet") : F("Noten: {0}", "Grades: {0}", item.Count)];
         if (item.Attempts is > 0 and var attempts) details.Add(item.MaxAttempts is { } most ? F("Versuch {0} von {1}", "attempt {0} of {1}", attempts, most) : F("Versuch {0}", "attempt {0}", attempts));
         return string.Join(" · ", details);
-    }
-
-    public static ScrollViewer Scroll(Control content)
-    {
-        content.Margin = new Thickness(0, 0, 16, 8);
-        return new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = content };
     }
 
     /// <summary>The credits of a degree, its average and what is needed for the target.</summary>
@@ -154,7 +123,7 @@ internal sealed class GradesPage : Page
         if (grades.Subjects.Count == 0)
         {
             Frame.Body = new MatEmptyState("book", Words.Pick(T("Noch keine Fächer", "No subjects yet"), T("Noch keine Module", "No modules yet")), Words.Pick(T("Jede Note gehört zu einem Fach.", "Every grade belongs to a subject."), T("Jede Note gehört zu einem Modul.", "Every grade belongs to a module.")),
-                Ui.Button("plus", Words.Pick(T("Neues Fach", "New subject"), T("Neues Modul", "New module")), () => Window.Open(Place.Subjects, () => new SubjectForm(Window, null, Here)), isPrimary: true));
+                Ui.Button("plus", Words.NewSubject, () => Window.Open(Place.Subjects, () => new SubjectForm(Window, null, Here)), isPrimary: true));
             return;
         }
         if (isEmpty && !Words.IsUniversity)
@@ -167,13 +136,13 @@ internal sealed class GradesPage : Page
 
         var cards = new CardGrid(232);
         cards.Children.AddRange(grades.Subjects.Select(Card));
-        var top = new CardGrid(300, 16, _degree is null ? 1 : 2) { Children = { Average(grades, isEmpty) } };
+        var top = new CardGrid(300, _degree is null ? 1 : 2) { Children = { Average(grades, isEmpty) } };
         if (_degree is { } degree)
         {
             var change = Ui.Link(degree.Goal is null ? T("Ziel setzen", "Set a goal") : T("Ziel ändern", "Change the goal"), () => Window.Open(Place.Grades, () => new DegreePage(Window, Here)));
             top.Children.Add(Rows.Card("book", T("Studium", "Degree"), [GradeViews.Degree(degree)], change));
         }
-        Frame.Body = GradeViews.Scroll(new StackPanel { Spacing = 16, Children = { top, cards } });
+        Scroll(new StackPanel { Spacing = 16, Children = { top, cards } }, Wide);
     }
 
     private static Border Average(TermGrades grades, bool isEmpty)
@@ -217,11 +186,11 @@ internal sealed class SubjectGradesPage : Page
     {
         (_id, _back) = (subject, back);
         Frame.AddHeaderButton(Ui.Button("plus", T("Neue Note", "New grade"), New, isPrimary: true));
-        Frame.SetFooter(new MatActionBar { Children = { Back(back), Ui.Button("sliders", T("Wunschnote und Gewichte", "Target grade and weights"), () => Run(async () =>
+        Foot(back, Ui.Button("sliders", T("Wunschnote und Gewichte", "Target grade and weights"), () => Run(async () =>
         {
             var item = await KnownAsync(Study.Subject(_id));
             Window.Open(Place.Grades, () => new WeightsPage(Window, item, Here));
-        })) } });
+        })));
     }
 
     public override void New() => Window.Open(Place.Grades, () => new GradeForm(Window, null, _id, null, Here));
@@ -262,7 +231,7 @@ internal sealed class SubjectGradesPage : Page
             (_need.Parent as Panel)?.Children.Remove(_need);
             right.Children.Add(_need);
         }
-        Frame.Body = GradeViews.Scroll(new SideBySide(left, right, 660, 0.56, 16));
+        Scroll(new SideBySide(left, right, 660, 0.56), Wide);
     }
 
     private Control Line(Grade grade, IReadOnlyList<CategoryAverage> categories)
@@ -272,11 +241,11 @@ internal sealed class SubjectGradesPage : Page
         if (grade.Title is { Length: > 0 } && part is not null) details.Add(part);
         if (grade.Weight != 1) details.Add(F("zählt {0}×", "counts {0}×", Typed.Text(grade.Weight)));
         if (!grade.Counts) details.Add(T("zählt nicht", "does not count"));
-        Control value = grade.Value is "passed" or "failed" ? new MatIcon { Icon = grade.Value == "passed" ? "check" : "x-circle", Size = 20, HorizontalAlignment = HorizontalAlignment.Center }.Use(MatIcon.ForegroundProperty, grade.Value == "passed" ? "Mat.SuccessText" : "Mat.DangerText") : new TextBlock { Text = grade.Value, FontSize = MatTokens.Type.FsLg, FontWeight = FontWeight.SemiBold, HorizontalAlignment = HorizontalAlignment.Center }.Use(TextBlock.ForegroundProperty, grade.Counts ? "Mat.Text" : "Mat.TextFaint");
+        Control value = grade.Value is "passed" or "failed" ? new MatIcon { Icon = grade.Value == "passed" ? "check" : "x-circle", Size = 20, HorizontalAlignment = HorizontalAlignment.Center }.Use(MatIcon.ForegroundProperty, grade.Value == "passed" ? "Mat.SuccessText" : "Mat.DangerText") : new TextBlock { Text = grade.Value, FontSize = MatTokens.Type.FsLg, FontWeight = FontWeight.SemiBold, HorizontalAlignment = HorizontalAlignment.Center }.Use(TextBlock.ForegroundProperty, grade.Counts ? "Mat.Text" : "Mat.TextMuted");
         value.VerticalAlignment = VerticalAlignment.Center;
         var box = new Border { MinWidth = 52, Height = 40, CornerRadius = new CornerRadius(8), Padding = new Thickness(6, 0), Child = value, Background = Ui.Colour(_shown!.Summary.Subject.Color, 0.16) };
         var title = grade.Title is { Length: > 0 } words ? words : part ?? T("Note", "Grade");
-        var row = GradeViews.Row(box, title, string.Join(" · ", details), Ui.Glyph("chevron-right", size: 16));
+        var row = Ui.Row(box, title, string.Join(" · ", details), Ui.Glyph("chevron-right", size: 16));
         return Rows.Press(row, $"{Scales.Say(grade.Value)}: {title}, {string.Join(", ", details)}", () => Window.Open(Place.Grades, () => new GradeForm(Window, grade, _id, null, Here)));
     }
 
@@ -354,30 +323,28 @@ internal sealed class GradeForm : Page
     private readonly long? _subject;
     private readonly Exam? _exam;
     private readonly Action _back;
-    private bool _isShown;
 
     /// <param name="subject">The one a new grade belongs to.</param>
     /// <param name="exam">The one a new grade is for.</param>
     public GradeForm(MainWindow window, Grade? item, long? subject, Exam? exam, Action back) : base(window, item is null ? T("Neue Note", "New grade") : T("Note bearbeiten", "Edit grade"))
     {
         (_item, _subject, _exam, _back) = (item, item?.Subject ?? exam?.Subject?.Id ?? subject, exam, back);
-        Frame.SetFooter(new MatActionBar { Children = { Back(back) } });
+        Foot(back);
     }
 
-    public override Task LoadAsync() => _isShown ? Task.CompletedTask : TryAsync(async () =>
+    public override Task LoadAsync() => OnceAsync(async () =>
     {
         var subjects = await KnownAsync(Study.Subjects());
         List<Exam> exams = [];
         if (Study.Has("exams") && Term.Start <= Words.Today) exams = [.. (await KnownAsync(Study.Exams(Term.Start, Words.Today))).OrderByDescending(exam => exam.Date)];
         if (_exam is not null && exams.All(exam => exam.Id != _exam.Id)) exams.Insert(0, _exam);
-        _isShown = true;
-        Edit(subjects, exams);
-    }, isAsking: true);
+        return (Subjects: subjects, Exams: exams);
+    }, known => Edit(known.Subjects, known.Exams));
 
     private void Edit(List<Subject> subjects, List<Exam> exams)
     {
         var isUniversity = Words.IsUniversity;
-        var subject = Controls.Choices.Subject(subjects, _subject, subjects.Exists(one => one.Id == _subject) ? null : T("Bitte wählen", "Please choose"));
+        var subject = CommonChoices.Subject(subjects, _subject, subjects.Exists(one => one.Id == _subject) ? null : T("Bitte wählen", "Please choose"));
         var value = new TextBox { Text = _item is null ? "" : _item.Value is "passed" or "failed" ? Scales.Say(_item.Value) : _item.Value, MaxLength = 20 };
         var part = new ContentControl { HorizontalContentAlignment = HorizontalAlignment.Stretch };
         var weight = new TextBox { Text = Typed.Text(_item?.Weight ?? 1), MaxLength = 10 };
@@ -388,7 +355,7 @@ internal sealed class GradeForm : Page
         // An exam of another time is not in the list; the grade keeps it.
         var choices = exams.Select(exam => ((long?)exam.Id, $"{exam.Title} ({Words.Brief(exam.Date)})")).ToList();
         if (set is not null && exams.TrueForAll(exam => exam.Id != set)) choices.Insert(0, (set, _item?.Title ?? T("Frühere", "Earlier one")));
-        var exam = new Choice<long?>(Words.Pick(T("Arbeit", "Test"), T("Prüfung", "Exam")), choices.Prepend((null, T("Keine", "None"))), set);
+        var exam = new Choice<long?>(Words.Exam, choices.Prepend((null, T("Keine", "None"))), set);
         var counts = new ToggleSwitch { IsChecked = _item?.Counts ?? true };
         var isAttempt = new ToggleSwitch { IsChecked = _item?.IsAttempt ?? true };
         var notes = new TextBox { Text = _item?.Notes ?? "", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 84, MaxLength = 2000 };
@@ -407,7 +374,7 @@ internal sealed class GradeForm : Page
         ShowParts();
 
         var form = new StackPanel { Spacing = 16, Children = { MatFormFields.Pair(Fields.Add("subject", Words.Subject, subject), Fields.Add("value", T("Note", "Grade"), value, Scales.Hint(Term.Scale))), parts, MatFormFields.Pair(Fields.Add("title", T("Wofür", "What for"), title), Fields.Add("date", T("Datum", "Date"), date)) } };
-        if (choices.Count > 0) form.Children.Add(Fields.Add("exam", Words.Pick(T("Arbeit", "Test"), T("Prüfung", "Exam")), exam));
+        if (choices.Count > 0) form.Children.Add(Fields.Add("exam", Words.Exam, exam));
         var switches = new StackPanel { Children = { MatFormFields.SwitchRow(T("Zählt für den Schnitt", "Counts for the average"), null, counts, isLast: !isUniversity) } };
         if (isUniversity) switches.Children.Add(MatFormFields.SwitchRow(T("Zählt als Versuch", "Counts as an attempt"), null, isAttempt, isLast: true));
         form.Children.Add(switches);
@@ -420,9 +387,9 @@ internal sealed class GradeForm : Page
             return Study.SaveGradeAsync(_item?.Id, new GradeInput(of, category, value.Text ?? "", Typed.Number(weight, "weight") ?? 1, counts.IsChecked == true, isUniversity && isAttempt.IsChecked == true, title.Text, date.Value ?? Words.Today, exam.Chosen, notes.Text), Left);
         }
 
-        Frame.Body = MatPage.FormBody(form);
+        Scroll(form);
         Frame.SetFooter(MatPage.FormActions(Save(SaveAsync, _back), Back(_back), _item is null ? null : Delete(T("Note löschen", "Delete grade"), T("Der Schnitt ändert sich.", "The average changes."), () => Study.DeleteGradeAsync(_item.Id, Left), _back)));
-        if (_item is null) Ui.Post(() => (subject.Chosen is null ? (Control)subject : value).Focus());
+        if (_item is null) Begin(subject.Chosen is null ? (Control)subject : value);
     }
 }
 
@@ -448,13 +415,13 @@ internal sealed class WeightsPage : Page
         {
             var parts = _rows.Children.Select(row => (Id: (long?)row.Tag, Boxes: row.GetLogicalDescendants().OfType<TextBox>().ToList())).Where(row => row.Boxes.Any(box => !string.IsNullOrWhiteSpace(box.Text)))
                 .Select(row => new CategoryInput(row.Id, row.Boxes[0].Text ?? "", Typed.Number(row.Boxes[1], "categories") ?? 1)).ToList();
-            var wanted = string.IsNullOrWhiteSpace(target.Text) ? null : target.Text.Trim();
+            var wanted = Typed.Filled(target);
             if (wanted != subject.Target) await Study.SaveSubjectAsync(subject.Id, new SubjectInput(subject.Term, subject.Name, subject.Short, subject.Color, subject.Teacher, subject.Room, subject.Notes, subject.Group, subject.Factor, subject.Counts, wanted, subject.Credits, subject.MaxAttempts), Left);
             await Study.SaveCategoriesAsync(subject.Id, parts, Left);
         }
 
         var hint = Words.Pick(T("Zum Beispiel Schriftlich 2 und Mündlich 1: Schriftlich zählt doppelt.", "For example Written 2 and Oral 1: written counts twice."), T("Zum Beispiel Klausur 60 und Hausarbeit 40. Jeder Teil muss bestanden sein.", "For example Exam 60 and Paper 40. Each part has to be passed."));
-        Frame.Body = MatPage.FormBody(new StackPanel { Spacing = 20, Children = { Fields.Add("target", T("Wunschnote", "Target grade"), target, Scales.TargetHint(Term.Scale)), new StackPanel { Spacing = 10, Children = { Fields.Add("categories", T("Gewichte", "Weights"), _rows, hint), _add } } } }, 560);
+        Scroll(new StackPanel { Spacing = 20, Children = { Fields.Add("target", T("Wunschnote", "Target grade"), target, Scales.TargetHint(Term.Scale)), new StackPanel { Spacing = 10, Children = { Fields.Add("categories", T("Gewichte", "Weights"), _rows, hint), _add } } } }, 560);
         Frame.SetFooter(MatPage.FormActions(Save(SaveAsync, back), Back(back)));
     }
 
@@ -479,20 +446,14 @@ internal sealed class WeightsPage : Page
 internal sealed class DegreePage : Page
 {
     private readonly Action _back;
-    private bool _isShown;
 
     public DegreePage(MainWindow window, Action back) : base(window, T("Studium", "Degree"))
     {
         _back = back;
-        Frame.SetFooter(new MatActionBar { Children = { Back(back) } });
+        Foot(back);
     }
 
-    public override Task LoadAsync() => _isShown ? Task.CompletedTask : TryAsync(async () =>
-    {
-        var degree = await KnownAsync(Study.Degree());
-        _isShown = true;
-        Edit(degree);
-    }, isAsking: true);
+    public override Task LoadAsync() => OnceAsync(() => KnownAsync(Study.Degree()), Edit);
 
     private void Edit(Degree degree)
     {
@@ -509,7 +470,7 @@ internal sealed class DegreePage : Page
                 MatFormFields.Pair(Fields.Add("decimals", T("Abschlussnote mit", "Final grade with"), decimals), Fields.Add("rounds", T("Weitere Stellen", "Further decimals"), rounds, T("Das steht in deiner Prüfungsordnung.", "Your examination rules say which.")))
             }
         };
-        Frame.Body = MatPage.FormBody(form);
-        Frame.SetFooter(MatPage.FormActions(Save(() => Study.SaveDegreeAsync(new DegreeInput(Typed.Whole(goal, "goal"), string.IsNullOrWhiteSpace(target.Text) ? null : target.Text.Trim(), decimals.Chosen, rounds.Chosen), Left), _back), Back(_back)));
+        Scroll(form);
+        Frame.SetFooter(MatPage.FormActions(Save(() => Study.SaveDegreeAsync(new DegreeInput(Typed.Whole(goal, "goal"), Typed.Filled(target), decimals.Chosen, rounds.Chosen), Left), _back), Back(_back)));
     }
 }

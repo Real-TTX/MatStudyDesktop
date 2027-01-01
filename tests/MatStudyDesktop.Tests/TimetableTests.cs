@@ -42,15 +42,6 @@ public sealed class TimetableTests : WindowTest
     private static string? Refusal(Window window, string field) => window.GetVisualDescendants().OfType<MatFormField>().FirstOrDefault(one => MatFormFields.GetField(one) == field && one.IsEffectivelyVisible)?.Error;
     private static string? Sent(TestPlace place, string method, string path) => place.Server.Asked.LastOrDefault(one => one.Method == method && one.Path == path).Body;
 
-    private static async Task AnswerAsync(Window window, string button)
-    {
-        await Until(() => window.OwnedWindows.Count == 1);
-        var dialog = window.OwnedWindows[0];
-        await Shot(dialog, "19-question");
-        await PressAsync(dialog, button);
-        await Until(() => window.OwnedWindows.Count == 0);
-    }
-
     [Theory]
     [InlineData("de"), InlineData("en")]
     public Task Every_page_opens_wide_and_narrow(string language) => Run(language, async (place, _, window) =>
@@ -130,7 +121,7 @@ public sealed class TimetableTests : WindowTest
         place.Server.Tell();
         await Says(window, "Sa", "17:10", "Sport");
         await Shot(window, "22-side-by-side");
-        Resize(window, window.MinWidth, window.MinHeight);
+        Narrow(window);
         await Shot(window, "22-side-by-side-narrow");
     });
 
@@ -157,7 +148,7 @@ public sealed class TimetableTests : WindowTest
         await Says(window, "Diesen Tag ändern", "Buch S. 48 Nr. 3 bis 7");
         await Shot(window, "30-slot");
         await PressAsync(window, "Entfällt");
-        await AnswerAsync(window, "Verschieben");
+        await AnswerAsync(window, "Verschieben", "19-question");
         await Until(() => window.Current is TimetablePage);
         Assert.Contains("\"kind\":\"cancelled\"", Sent(place, "PUT", "lessons/19/changes/2027-01-14"));
         Assert.Equal("""{"subject":1,"date":"2027-01-14"}""", Sent(place, "POST", "homework/move"));
@@ -312,7 +303,7 @@ public sealed class TimetableTests : WindowTest
         await PressAsync(window, "Stunde bearbeiten");
         await Until(() => window.Current is LessonPage && window.GetVisualDescendants().OfType<ComboBox>().Any(box => Name(box) == "Ändern"));
         await Shot(window, "50-edit");
-        Resize(window, window.MinWidth, window.MinHeight);
+        Narrow(window);
         await Shot(window, "50-edit-narrow");
         Assert.Equal("118", Field(window, "Raum").Watermark);
         Field(window, "Raum").Text = "Turm";
@@ -364,7 +355,7 @@ public sealed class TimetableTests : WindowTest
     {
         foreach (var size in new[] { "", "-narrow" })
         {
-            if (size.Length > 0) Resize(window, window.MinWidth, window.MinHeight);
+            if (size.Length > 0) Narrow(window);
             await WeekAsync(window);
             await Says(window, "Veranstaltung eintragen");
             await Shot(window, "60-lena" + size);

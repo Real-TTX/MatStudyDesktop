@@ -14,6 +14,7 @@ internal sealed class HomeworkPage : WorkPage
     private readonly MatListToolbar _tools = new(T("Suchen", "Search"));
     private readonly ContentControl _subject = new() { IsVisible = false };
     private readonly CheckBox _showsDone;
+    private readonly Button _new;
     private readonly DispatcherTimer _typing = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private readonly Dictionary<(HomeworkShow Show, int Page), List<Homework>> _pages = [];
     private int _open = 1, _done = 1;
@@ -23,7 +24,7 @@ internal sealed class HomeworkPage : WorkPage
     public HomeworkPage(MainWindow window) : base(window, Words.Homework)
     {
         if (Study.Has("timetable")) Frame.AddHeaderButton(Ui.Button("list-checks", T("Ganzer Tag", "Whole day"), () => window.Open(Place.Homework, () => new HomeworkDayPage(window, Words.Today, ToList))));
-        Frame.AddHeaderButton(NewButton());
+        Frame.AddHeaderButton(_new = NewButton());
         _tools.SearchBox.Text = Memory.HomeworkSearch;
         _tools.AddItem(_subject);
         _showsDone = _tools.AddSwitch(T("Erledigte zeigen", "Show done"), Memory.ShowsDoneHomework);
@@ -100,6 +101,8 @@ internal sealed class HomeworkPage : WorkPage
         // Not before both lists have answered, or the page jumps.
         if (!_pages.ContainsKey((HomeworkShow.Open, 1)) || isDoneShown && !_pages.ContainsKey((HomeworkShow.Done, 1))) return;
         var (open, done) = (Of(HomeworkShow.Open, _open), isDoneShown ? Of(HomeworkShow.Done, _done) : []);
+        // The button of the empty page is the only one then.
+        _new.IsVisible = open.Count + done.Count > 0 || IsFiltered;
         if (open.Count + done.Count == 0)
         {
             Frame.Body = IsFiltered
@@ -112,7 +115,7 @@ internal sealed class HomeworkPage : WorkPage
         var (soon, later) = (Column(groups.Where(group => group.Key <= DueGroup.Tomorrow).Select(group => group.Card)), Column(groups.Where(group => group.Key > DueGroup.Tomorrow).Select(group => group.Card)));
         var page = new StackPanel { Spacing = 16 };
         var isBoard = soon.Children.Count > 0 && later.Children.Count > 0;
-        if (isBoard) page.Children.Add(new SideBySide(soon, later, gap: 16));
+        if (isBoard) page.Children.Add(new SideBySide(soon, later));
         else if (groups.Count > 0) page.Children.Add(soon.Children.Count > 0 ? soon : later);
         else page.Children.Add(Rows.Card("check-square", T("Offen", "Open"), [Rows.Nothing(T("Nichts offen", "Nothing open"))]));
         if (HasMore(HomeworkShow.Open, _open)) page.Children.Add(More(() => _open++));
@@ -121,11 +124,7 @@ internal sealed class HomeworkPage : WorkPage
             page.Children.Add(Rows.Card("check", T("Erledigt", "Done"), done.Count == 0 ? [Rows.Nothing(T("Noch nichts hier", "Nothing here yet"))] : done.Select(item => Line(item, showsDue: true))));
             if (HasMore(HomeworkShow.Done, _done)) page.Children.Add(More(() => _done++));
         }
-        // A redrawn list stays where it was.
-        var offset = (Frame.Body as ScrollViewer)?.Offset ?? default;
-        var body = Wide(page, isBoard ? 1180 : 760);
-        Frame.Body = body;
-        body.Offset = offset;
+        Scroll(page, isBoard ? Wide : Narrow);
     }
 
     private bool HasMore(HomeworkShow show, int pages) => _pages.GetValueOrDefault((show, pages))?.Count == Study.PageSize;
@@ -157,7 +156,7 @@ internal sealed class HomeworkPage : WorkPage
 
     private async void Check(Homework item, bool done)
     {
-        if (await TryAsync(() => Study.CheckHomeworkAsync(item.Id, done, Left))) await LoadAsync(isAnew: true);
+        if (await TryAsync(() => Study.CheckHomeworkAsync(item.Id, done))) await LoadAsync(isAnew: true);
         // The round has shown it already; it did not happen.
         else if (!Left.IsCancellationRequested) Show();
     }
@@ -169,7 +168,7 @@ internal sealed class HomeworkPage : WorkPage
     }
 
     private void ToList() => Window.Go(Place.Homework);
-    private Button NewButton() => Ui.Button("plus", Words.Pick(T("Neue Hausaufgabe", "New homework"), T("Neue Aufgabe", "New assignment")), New, isPrimary: true);
+    private Button NewButton() => Ui.Button("plus", Words.NewHomework, New, isPrimary: true);
 
     private enum DueGroup { Overdue, Today, Tomorrow, ThisWeek, NextWeek, Later, None }
 

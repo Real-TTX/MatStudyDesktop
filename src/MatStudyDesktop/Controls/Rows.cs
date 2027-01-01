@@ -22,13 +22,13 @@ internal static class Rows
     }
 
     /// <summary>A bar in the colour of its subject, a title, a quiet line below and something at the end.</summary>
-    /// <param name="colour">null = of no subject.</param>
+    /// <param name="colour">null = of no subject, empty = that of the program.</param>
     public static Control Line(string? colour, string title, string details, Action? open, Control? end = null, bool isStruck = false, bool isLate = false)
     {
         var bar = new Border { Width = 4, CornerRadius = new CornerRadius(2), VerticalAlignment = VerticalAlignment.Stretch };
         if (colour is null) bar.Use(Border.BackgroundProperty, "Mat.BorderStrong");
-        else bar.Background = Ui.Colour(colour);
-        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), MinHeight = 24, Children = { bar, Words(title, details, isStruck, isLate, new Thickness(12, 0)).Cell(0, 1) } };
+        else bar.Filled(Border.BackgroundProperty, colour);
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), MinHeight = 24, Children = { bar, TitleOf(title, details, isStruck, isLate).Cell(0, 1) } };
         if (end is not null)
         {
             end.VerticalAlignment = VerticalAlignment.Center;
@@ -37,23 +37,14 @@ internal static class Rows
         return Press(row, details.Length > 0 ? $"{title}, {details}" : title, open);
     }
 
-    private static StackPanel Words(string title, string details, bool isStruck, bool isLate, Thickness margin)
+    private static StackPanel TitleOf(string title, string details, bool isStruck, bool isLate)
     {
-        var first = Ui.Text(title, wraps: false).Use(TextBlock.ForegroundProperty, isStruck ? "Mat.TextFaint" : "Mat.Text");
+        var first = Ui.Text(title, wraps: false).Use(TextBlock.ForegroundProperty, isStruck ? "Mat.TextMuted" : "Mat.Text");
         first.FontWeight = FontWeight.Medium;
         if (isStruck) first.TextDecorations = TextDecorations.Strikethrough;
-        var words = new StackPanel { Margin = margin, Spacing = 1, VerticalAlignment = VerticalAlignment.Center, Children = { first } };
+        var words = new StackPanel { Margin = new Thickness(12, 0), Spacing = 1, VerticalAlignment = VerticalAlignment.Center, Children = { first } };
         if (details.Length > 0) words.Children.Add(Ui.Text(details, "MatText.Muted", wraps: false).Use(TextBlock.ForegroundProperty, isLate ? "Mat.DangerText" : "Mat.TextMuted"));
         return words;
-    }
-
-    /// <summary>A lesson of a day: when, where, with whom, and what is different.</summary>
-    public static Control Slot(Slot slot, Action? open, Control? end = null)
-    {
-        List<string> details = [MatStudyDesktop.Words.Times(slot.Start, slot.End)];
-        if (slot.Room is { Length: > 0 } room) details.Add(room);
-        if (slot.Teacher is { Length: > 0 } teacher) details.Add(teacher);
-        return Line(slot.Subject.Color, slot.Subject.Name, string.Join(" · ", details), open, end ?? StateOf(slot), isStruck: !slot.TakesPlace);
     }
 
     /// <summary>"Cancelled", "Changed" …; null for a lesson that takes place as planned.</summary>
@@ -76,35 +67,34 @@ internal static class Rows
     {
         List<string> details = [];
         if (item.Subject is { } subject) details.Add(subject.Name);
-        if (showsDue && item.Due is { } due) details.Add(MatStudyDesktop.Words.Day(due));
-        if (item.DueTime is { } at) details.Add(MatStudyDesktop.Words.Time(at));
+        if (showsDue && item.Due is { } due) details.Add(Words.Day(due));
+        if (item.DueTime is { } at) details.Add(Words.Time(at));
         if (item.Shared is { IsMe: false } shared) details.Add(F("von {0}", "by {0}", shared.Name));
         var end = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         if (item.Photos.Count > 0) end.Children.Add(Ui.Glyph("image", size: 15));
         if (item.Shared is not null) end.Children.Add(Ui.Glyph("users", size: 15));
-        var line = Line(item.Subject?.Color, item.Text.ReplaceLineEndings(" "), string.Join(" · ", details), open, end, item.Done, !item.Done && item.Due < MatStudyDesktop.Words.Today);
+        var line = Line(item.Subject?.Color, item.Text.ReplaceLineEndings(" "), string.Join(" · ", details), open, end, item.Done, !item.Done && item.Due < Words.Today);
         return new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Children = { new CheckRound(item.Done, item.Text, check), line.Cell(0, 1) } };
     }
 
     /// <summary>A test or an exam: what, when, and how much of it is learned.</summary>
     public static Control Exam(Exam item, Action? open)
     {
-        List<string> details = [MatStudyDesktop.Words.Day(item.Date) + (item.Start is { } at ? ", " + MatStudyDesktop.Words.Time(at) : "")];
+        List<string> details = [Words.Day(item.Date) + (item.Start is { } at ? ", " + Words.Time(at) : "")];
         if (item.Room is { Length: > 0 } room) details.Add(room);
         if (item.Topics.Count > 0) details.Add(F("{0} von {1} gelernt", "{0} of {1} learned", item.Topics.Count(topic => topic.Done), item.Topics.Count));
-        var days = item.Date.DayNumber - MatStudyDesktop.Words.Today.DayNumber;
-        return Line(item.Subject?.Color, item.Title, string.Join(" · ", details), open, days < 0 ? null : new MatStatePill(MatStudyDesktop.Words.Until(item.Date), "clock", days <= 3 ? MatTone.Warning : MatTone.Muted));
+        var days = item.Date.DayNumber - Words.Today.DayNumber;
+        return Line(item.Subject?.Color, item.Title, string.Join(" · ", details), open, days < 0 ? null : new MatStatePill(Words.Until(item.Date), "clock", days <= 3 ? MatTone.Warning : MatTone.Muted));
     }
 
     /// <summary>An event: when and where.</summary>
-    /// <param name="showsDay">The day before the time, in lists of several days.</param>
-    public static Control Event(Occurrence item, DateOnly day, Action? open, bool showsDay = false)
+    /// <param name="group">The colour of its group, for one of no subject.</param>
+    public static Control Event(Occurrence item, string? group, Action? open)
     {
-        List<string> details = [];
-        if (showsDay) details.Add(MatStudyDesktop.Words.Day(item.Start));
-        if (!showsDay || item.StartTime is not null) details.Add(MatStudyDesktop.Words.TimeOf(item, showsDay ? item.Start : day));
+        List<string> details = [Words.Day(item.Start)];
+        if (item.StartTime is not null) details.Add(Words.TimeOf(item, item.Start));
         if (item.Location is { Length: > 0 } place) details.Add(place);
-        return Line(item.Subject?.Color, item.Title, string.Join(" · ", details), open, item.Shared is null ? null : Ui.Glyph("users", size: 15));
+        return Line(item.Subject?.Color ?? group ?? "", item.Title, string.Join(" · ", details), open, item.Shared is null ? null : Ui.Glyph("users", size: 15));
     }
 
     /// <summary>A card with a heading, lines and, at the right of the heading, a way to the rest.</summary>
@@ -136,6 +126,7 @@ internal sealed class CheckRound : Button
     public CheckRound(bool isDone, string name, Action<bool>? check)
     {
         this.Themed("MatButton.Icon");
+        Entry = name;
         (VerticalAlignment, IsEnabled) = (VerticalAlignment.Center, check is not null);
         var tick = new MatIcon { Icon = "check", Size = 13, StrokeWidth = 3.4, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsVisible = isDone }.Use(MatIcon.ForegroundProperty, "Mat.Surface");
         var round = new Border { Width = 22, Height = 22, CornerRadius = new CornerRadius(11), BorderThickness = new Thickness(2), Child = tick }.Use(Border.BorderBrushProperty, isDone ? "Mat.Success" : "Mat.BorderStrong");
@@ -153,6 +144,9 @@ internal sealed class CheckRound : Button
             check?.Invoke(!isDone);
         };
     }
+
+    /// <summary>What it checks off.</summary>
+    public string Entry { get; }
 
     protected override Type StyleKeyOverride => typeof(Button);
 }

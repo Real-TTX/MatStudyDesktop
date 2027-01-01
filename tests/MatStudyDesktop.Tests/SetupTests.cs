@@ -13,16 +13,7 @@ namespace MatStudyDesktop.Tests;
 /// <summary>The first start, terms, subjects and days off in the window.</summary>
 public sealed class SetupTests : WindowTest
 {
-    private static MatFormField Field(Window window, string label) => window.GetVisualDescendants().OfType<MatFormField>().First(field => field.IsEffectivelyVisible && field.Label == label);
-    private static TextBox Box(Window window, string label) => (TextBox)Field(window, label).Content!;
-    private static Task HasAsync(Window window, string label) => Until(() => window.GetVisualDescendants().OfType<MatFormField>().Any(field => field.Label == label), () => "no field " + label);
-    private static string? Error(Window window, string label) => Field(window, label).Error;
-
-    private static async Task ConfirmAsync(Window window, string answer)
-    {
-        await Until(() => window.OwnedWindows.Count == 1, () => "no question");
-        await PressAsync(window.OwnedWindows[0], answer);
-    }
+    private static string? Error(Window window, string label) => FormField(window, label).Error;
 
     private static async Task ClickChipAsync(Window window, string name)
     {
@@ -30,13 +21,6 @@ public sealed class SetupTests : WindowTest
         var chip = window.GetVisualDescendants().OfType<Chip>().First(one => Name(one) == name);
         chip.IsChecked = chip.IsChecked != true;
         chip.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-    }
-
-    /// <summary>A picture, and nothing went wrong on the page.</summary>
-    private static async Task Picture(Window window, string name)
-    {
-        await Shot(window, name);
-        Assert.DoesNotContain(window.GetVisualDescendants().OfType<MatInfoBar>(), bar => bar.HasMessage);
     }
 
     private static async Task WalkAsync(MainWindow window, string prefix)
@@ -67,7 +51,7 @@ public sealed class SetupTests : WindowTest
     public Task Every_page_of_a_pupil_opens(string language) => Run(language, async (_, _, window) =>
     {
         await WalkAsync(window, "50");
-        (window.Width, window.Height) = (window.MinWidth, window.MinHeight);
+        Narrow(window);
         await WalkAsync(window, "51-narrow");
     });
 
@@ -76,7 +60,7 @@ public sealed class SetupTests : WindowTest
     public Task Every_page_of_a_student_opens(string language) => Run(language, async (_, _, window) =>
     {
         await WalkAsync(window, "52-uni");
-        (window.Width, window.Height) = (window.MinWidth, window.MinHeight);
+        Narrow(window);
         await WalkAsync(window, "53-uni-narrow");
     }, isStudent: true);
 
@@ -87,13 +71,13 @@ public sealed class SetupTests : WindowTest
         await Until(() => window.Current is StartPage);
         await ClickChipAsync(window, language == "de" ? "Mathe" : "Maths");
         await HasAsync(window, "Name");
-        Assert.Equal(language == "de" ? "1. Halbjahr 2026/27" : "1st term 2026/27", Box(window, "Name").Text);
+        Assert.Equal(language == "de" ? "1. Halbjahr 2026/27" : "1st term 2026/27", FormBox(window, "Name").Text);
         await Picture(window, "40-start");
         await ClickChipAsync(window, language == "de" ? "Studium" : "University");
         await HasAsync(window, language == "de" ? "Vorlesungen von" : "Lectures from");
-        Assert.Equal(language == "de" ? "Wintersemester 2026/27" : "Winter semester 2026/27", Box(window, "Name").Text);
+        Assert.Equal(language == "de" ? "Wintersemester 2026/27" : "Winter semester 2026/27", FormBox(window, "Name").Text);
         await Picture(window, "41-start-uni");
-        (window.Width, window.Height) = (window.MinWidth, window.MinHeight);
+        Narrow(window);
         await Picture(window, "42-start-uni-narrow");
         await ClickChipAsync(window, language == "de" ? "Schule" : "School");
         await Picture(window, "43-start-narrow");
@@ -109,7 +93,7 @@ public sealed class SetupTests : WindowTest
         place.Server.Refuses = null;
         await ClickChipAsync(window, "Mathe");
         await ClickChipAsync(window, "Sport");
-        Box(window, "Weitere Fächer, eins pro Zeile").Text = "Astronomie\n\n Töpfern ";
+        FormBox(window, "Weitere Fächer, eins pro Zeile").Text = "Astronomie\n\n Töpfern ";
         await PressAsync(window, "Los geht’s");
         await Until(() => window.Current is TodayPage);
         var body = JsonNode.Parse(place.Server.Asked.Last(call => call is { Method: "POST", Path: "start" }).Body)!.AsObject();
@@ -129,12 +113,12 @@ public sealed class SetupTests : WindowTest
         await HasAsync(window, "Kürzel");
         await PressAsync(window, "Speichern");
         await Until(() => Error(window, "Name") is not null);
-        Box(window, "Name").Text = "Astronomie";
-        Box(window, "Gewicht").Text = "viel";
+        FormBox(window, "Name").Text = "Astronomie";
+        FormBox(window, "Gewicht").Text = "viel";
         await PressAsync(window, "Speichern");
         await Until(() => Error(window, "Gewicht") == "Bitte eine Zahl eingeben.");
         await Picture(window, "54-refused");
-        Box(window, "Gewicht").Text = "1,5";
+        FormBox(window, "Gewicht").Text = "1,5";
         await PressAsync(window, "Speichern");
         await Until(() => window.Current is SubjectsPage);
         await Says(window, "Astronomie");
@@ -143,15 +127,15 @@ public sealed class SetupTests : WindowTest
 
         await PressAsync(window, "Astronomie");
         await HasAsync(window, "Gewicht");
-        Assert.Equal("1,5", Box(window, "Gewicht").Text);
-        Box(window, "Raum").Text = "Dach";
+        Assert.Equal("1,5", FormBox(window, "Gewicht").Text);
+        FormBox(window, "Raum").Text = "Dach";
         await PressAsync(window, "Speichern");
         await PressAsync(window, "Astronomie, Dach");
         await HasAsync(window, "Gewicht");
         await PressAsync(window, "Fach löschen");
-        await ConfirmAsync(window, "Abbrechen");
+        await AnswerAsync(window, "Abbrechen");
         await PressAsync(window, "Fach löschen");
-        await ConfirmAsync(window, "Löschen");
+        await AnswerAsync(window, "Löschen");
         await Until(() => window.Current is SubjectsPage);
         await Until(() => !Texts(window).Contains("Astronomie"));
         Assert.Null(place.Server.Find("subjects", made.Id("id")));
@@ -187,7 +171,7 @@ public sealed class SetupTests : WindowTest
         // Only one of several can be deleted; the first one is shown again then.
         window.Open(Place.Subjects, () => new TermForm(window, app.Study.Term, () => window.Go(Place.Subjects)));
         await PressAsync(window, "Halbjahr löschen");
-        await ConfirmAsync(window, "Löschen");
+        await AnswerAsync(window, "Löschen");
         await Until(() => window.Said[0] == "1. Halbjahr 9b");
         window.Open(Place.Subjects, () => new TermForm(window, app.Study.Term, () => window.Go(Place.Subjects)));
         await PressAsync(window, "Speichern");
@@ -211,10 +195,10 @@ public sealed class SetupTests : WindowTest
         await Until(() => window.GetVisualDescendants().OfType<Choice<int>>().Any());
         window.GetVisualDescendants().OfType<Choice<int>>().First().Choose(1);
         await PressAsync(window, "Speichern");
-        await ConfirmAsync(window, "Abbrechen");
+        await AnswerAsync(window, "Abbrechen");
         Assert.IsType<TermForm>(window.Current);
         await PressAsync(window, "Speichern");
-        await ConfirmAsync(window, "Wochen trotzdem ändern");
+        await AnswerAsync(window, "Wochen trotzdem ändern");
         await Until(() => window.Current is SubjectsPage);
         Assert.Equal(1, place.Server.Rows("terms")[0].Int("weeks"));
         Assert.Null(app.Study.Term!.ThisWeek);
@@ -226,8 +210,8 @@ public sealed class SetupTests : WindowTest
         window.Open(Place.Subjects, () => new TermsPage(window, () => window.Go(Place.Subjects)));
         window.Current!.New();
         await Until(() => window.GetVisualDescendants().OfType<Choice<long?>>().Any());
-        Assert.Equal("2. Halbjahr 2026/27", Box(window, "Name").Text);
-        var end = (MatDateField)Field(window, "Bis").Content!;
+        Assert.Equal("2. Halbjahr 2026/27", FormBox(window, "Name").Text);
+        var end = (MatDateField)FormField(window, "Bis").Content!;
         var usual = end.Value;
         end.Show(new DateOnly(2026, 1, 1));
         await PressAsync(window, "Speichern");
@@ -256,19 +240,19 @@ public sealed class SetupTests : WindowTest
         window.Current!.New();
         await PressAsync(window, "Speichern");
         await Until(() => Error(window, "Name") is not null);
-        Box(window, "Name").Text = "Brückentag";
+        FormBox(window, "Name").Text = "Brückentag";
         await PressAsync(window, "Speichern und weiter");
-        await Until(() => Box(window, "Name").Text is null or "");
-        Box(window, "Name").Text = "Studientag";
-        ((MatDateField)Field(window, "Erster Tag").Content!).Show(new DateOnly(2027, 2, 1));
+        await Until(() => FormBox(window, "Name").Text is null or "");
+        FormBox(window, "Name").Text = "Studientag";
+        ((MatDateField)FormField(window, "Erster Tag").Content!).Show(new DateOnly(2027, 2, 1));
         await PressAsync(window, "Speichern");
         await Until(() => Error(window, "Letzter Tag") == "Der letzte Tag darf nicht vor dem ersten liegen.");
-        ((MatDateField)Field(window, "Letzter Tag").Content!).Show(new DateOnly(2027, 2, 1));
+        ((MatDateField)FormField(window, "Letzter Tag").Content!).Show(new DateOnly(2027, 2, 1));
         await PressAsync(window, "Speichern");
         await Says(window, "Brückentag", "Studientag");
         await PressAsync(window, "Studientag, Mo, 1. Februar");
         await PressAsync(window, "Freie Tage löschen");
-        await ConfirmAsync(window, "Löschen");
+        await AnswerAsync(window, "Löschen");
         await Until(() => window.Current is FreeDaysPage && !Texts(window).Contains("Studientag"));
         await Until(() => Texts(window).Contains("Brückentag"));
         await ClickChipAsync(window, "Vergangene");

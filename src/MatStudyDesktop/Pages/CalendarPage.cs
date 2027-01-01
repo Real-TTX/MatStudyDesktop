@@ -26,15 +26,7 @@ internal sealed class CalendarPage : Page
             window.Memory.CalendarShow = show.Chosen;
             _ = LoadAsync();
         };
-        Frame.SetToolbar(new StackPanel
-        {
-            Orientation = Orientation.Horizontal, Spacing = 6,
-            Children =
-            {
-                Ui.Icon("chevron-left", T("Vorheriger Monat", "Previous month"), () => Move(-1)), Ui.Button("calendar-today", T("Heute", "Today"), () => Turn(Words.Today)),
-                Ui.Icon("chevron-right", T("Nächster Monat", "Next month"), () => Move(1)), show
-            }
-        });
+        Frame.SetToolbar(Ui.Ways(T("Vorheriger Monat", "Previous month"), T("Nächster Monat", "Next month"), Move, Ui.Today(() => Turn(Words.Today)), show));
         Frame.AddHeaderButton(Ui.Button("link", T("Kalender-Abo", "Subscription"), () => Window.Open(Place.Calendar, () => new FeedPage(Window, ToCalendar))));
         Frame.AddHeaderButton(Ui.Button("plus", T("Neuer Termin", "New event"), New, isPrimary: true));
         _side = new Border { Width = 300, Margin = new Thickness(16, 26, 0, 2), Child = _day };
@@ -123,12 +115,12 @@ internal sealed class CalendarPage : Page
     {
         var kind = item.Kind switch
         {
-            EntryKind.Exam => Words.Pick(T("Arbeit", "Test"), T("Prüfung", "Exam")), EntryKind.Homework => Words.Pick(T("Hausaufgabe", "Homework"), T("Aufgabe", "Assignment")), EntryKind.Deadline => T("Frist", "Deadline"), EntryKind.Free => T("Frei", "Day off"),
+            EntryKind.Exam => Words.Exam, EntryKind.Homework => Words.Pick(T("Hausaufgabe", "Homework"), T("Aufgabe", "Assignment")), EntryKind.Deadline => T("Frist", "Deadline"), EntryKind.Free => T("Frei", "Day off"),
             _ => T("Termin", "Event")
         };
         var details = item.Time is { } time && item.Date == Day ? $"{Words.Time(time)} · {kind}" : item.End > item.Date ? F("{0} · bis {1}", "{0} · until {1}", kind, Words.Brief(item.End)) : kind;
         // Of no subject and no group: the colour it has in the month.
-        return Rows.Line(item.Color ?? (item.Kind == EntryKind.Free ? null : App.Accent), item.Title, details, () => Open(item), Ui.Glyph(MonthGrid.IconOf(item.Kind), size: 15));
+        return Rows.Line(item.Color ?? (item.Kind == EntryKind.Free ? null : ""), item.Title, details, () => Open(item), Ui.Glyph(MonthGrid.IconOf(item.Kind), size: 15));
     }
 }
 
@@ -137,11 +129,11 @@ internal sealed class FeedPage : Page
 {
     public FeedPage(MainWindow window, Action back) : base(window, T("Kalender-Abo", "Calendar subscription"), T("Zeigt alles mit Datum in einem anderen Kalender, etwa auf dem iPhone oder bei Google.", "Shows everything with a date in another calendar, for example on your iPhone or in Google."))
     {
-        Frame.SetFooter(new MatActionBar { Children = { Back(back) } });
+        Foot(back);
         Ask();
     }
 
-    private void Ask() => Frame.Body = MatPage.FormBody(Ui.Button("link", T("Adresse erstellen", "Create address"), () => Run(async () => Show(await Study.FeedAsync(cancellationToken: Left))), isPrimary: true).AtLeft(), 680);
+    private void Ask() => Scroll(Ui.Button("link", T("Adresse erstellen", "Create address"), () => Run(async () => Show(await Study.FeedAsync(cancellationToken: Left))), isPrimary: true).AtLeft());
 
     private void Show(string url)
     {
@@ -155,7 +147,7 @@ internal sealed class FeedPage : Page
             form.Children.Add(Fields.Add("lessons", T("Stundenplan", "Timetable"), lessons));
         }
         form.Children.Add(new MatActionBar { Margin = new Thickness(0, 8, 0, 0), Children = { Ui.Button("refresh", T("Neue Adresse", "New address"), () => _ = RenewAsync()), Ui.Danger("x", T("Abo beenden", "End subscription"), () => _ = EndAsync()) } });
-        Frame.Body = MatPage.FormBody(form, 680);
+        Scroll(form);
     }
 
     private async Task RenewAsync()

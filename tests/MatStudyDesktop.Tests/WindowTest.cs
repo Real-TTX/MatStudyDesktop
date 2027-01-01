@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.VisualTree;
+using MatDesktop;
 using MatStudyDesktop.Core.Business;
 
 // There is one Avalonia, one language and one day in a process.
@@ -70,6 +71,16 @@ public abstract class WindowTest
         Assert.True(short_.Count == 0, $"{name}: words that do not fit: {string.Join(", ", short_)}");
     }
 
+    /// <summary>A picture, and nothing went wrong on the page.</summary>
+    internal static async Task Picture(Window window, string name)
+    {
+        await Shot(window, name);
+        Assert.DoesNotContain(window.GetVisualDescendants().OfType<MatInfoBar>(), bar => bar.HasMessage);
+    }
+
+    /// <summary>As small as the window goes.</summary>
+    internal static void Narrow(Window window) => (window.Width, window.Height) = (window.MinWidth, window.MinHeight);
+
     private static async Task Settle()
     {
         for (var round = 0; round < 14; round++)
@@ -95,6 +106,28 @@ public abstract class WindowTest
         }, () => $"no button “{name}”, but {string.Join(" | ", buttons.Select(Name))}");
         button!.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
     }
+
+    /// <summary>Answers the question that comes, and waits until it is gone.</summary>
+    /// <param name="picture">The name for a picture of it.</param>
+    internal static async Task AnswerAsync(Window window, string name, string? picture = null)
+    {
+        await Until(() => window.OwnedWindows.Count > 0, () => "no question");
+        if (picture is not null) await Shot(window.OwnedWindows[0], picture);
+        await PressAsync(window.OwnedWindows[0], name);
+        await Until(() => window.OwnedWindows.Count == 0);
+    }
+
+    /// <summary>A control by its name, as soon as it is there.</summary>
+    internal static async Task<T> FindAsync<T>(Window window, string name) where T : Control
+    {
+        T? found = null;
+        await Until(() => (found = window.GetVisualDescendants().OfType<T>().FirstOrDefault(item => item.IsEffectivelyVisible && Name(item) == name)) is not null, () => $"no {typeof(T).Name} “{name}”");
+        return found!;
+    }
+
+    internal static MatFormField FormField(Window window, string label) => window.GetVisualDescendants().OfType<MatFormField>().First(field => field.IsEffectivelyVisible && field.Label == label);
+    internal static TextBox FormBox(Window window, string label) => (TextBox)FormField(window, label).Content!;
+    internal static Task HasAsync(Window window, string label) => Until(() => window.GetVisualDescendants().OfType<MatFormField>().Any(field => field.Label == label), () => "no field " + label);
 
     internal static async Task Until(Func<bool> isSo, Func<string>? why = null)
     {

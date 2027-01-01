@@ -17,7 +17,6 @@ namespace MatStudyDesktop.Pages;
 /// <summary>The start: the lesson that runs and the next one, the lessons of the day, what is due, what comes. What runs goes along with the clock.</summary>
 internal sealed class TodayPage : Page
 {
-    private readonly ScrollViewer _scroll = new() { HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
     private readonly ContentControl _now = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch }, _lessons = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch };
     private readonly DispatcherTimer _clock = new();
     /// <summary>What was checked off here stays where it was, so that a wrong click is taken back with another one.</summary>
@@ -30,7 +29,6 @@ internal sealed class TodayPage : Page
         var add = Ui.Button("plus", T("Neu", "New"), () => { }, isPrimary: true);
         add.Flyout = new MatFreshMenu(Ways) { Placement = PlacementMode.BottomEdgeAlignedRight };
         Frame.AddHeaderButton(add);
-        Frame.Body = _scroll;
         _clock.Tick += (_, _) => Tick();
         Wait();
     }
@@ -52,10 +50,10 @@ internal sealed class TodayPage : Page
     {
         if (Study.Has("homework"))
         {
-            yield return Ui.MenuItem("check-square", Words.Pick(T("Neue Hausaufgabe", "New homework"), T("Neue Aufgabe", "New assignment")), New);
+            yield return Ui.MenuItem("check-square", Words.NewHomework, New);
             if (_home?.HasLessons == true) yield return Ui.MenuItem("list-checks", Words.Pick(T("Hausaufgaben vom ganzen Tag", "Homework of the whole day"), T("Aufgaben vom ganzen Tag", "Assignments of the whole day")), () => Open(Place.Homework, () => new HomeworkDayPage(Window, Words.Today, ToToday)));
         }
-        if (Study.Has("exams")) yield return Ui.MenuItem("clipboard", Words.Pick(T("Neue Arbeit", "New test"), T("Neue Prüfung", "New exam")), () => Open(Place.Exams, () => new ExamForm(Window, null, ToToday)));
+        if (Study.Has("exams")) yield return Ui.MenuItem("clipboard", Words.NewExam, () => Open(Place.Exams, () => new ExamForm(Window, null, ToToday)));
         if (Study.Has("calendar")) yield return Ui.MenuItem("calendar", T("Neuer Termin", "New event"), () => Open(Place.Calendar, () => new EventPage(Window, Words.Today, ToToday)));
         if (Study.Has("grades")) yield return Ui.MenuItem("bar-chart", T("Neue Note", "New grade"), () => Open(Place.Grades, () => new GradeForm(Window, null, null, null, ToToday)));
     }
@@ -90,7 +88,7 @@ internal sealed class TodayPage : Page
     {
         _home = home;
         Frame.Title = Words.LongDay(home.Today);
-        var page = new StackPanel { Spacing = 16, Margin = new Thickness(0, 0, 16, 8) };
+        var page = new StackPanel { Spacing = 16 };
         if (home.NextTerm is { } term) page.Children.Add(NextTerm(term));
         var (left, right) = (new StackPanel { Spacing = 16 }, new StackPanel { Spacing = 16 });
         // They were in the page before.
@@ -105,10 +103,10 @@ internal sealed class TodayPage : Page
         if (Lines(home.Soon, due => due > DueDay(home)) is { Count: > 0 } later) right.Children.Add(Rows.Card("list-checks", Words.Pick(T("Weitere Hausaufgaben", "More homework"), T("Weitere Aufgaben", "More assignments")), later.Select(item => Line(item, true))));
         if (Study.Has("calendar"))
             right.Children.Add(Rows.Card("calendar-days", T("Demnächst", "Coming up"), home.Events.Count == 0 ? [Rows.Nothing(T("In den nächsten Tagen steht nichts an.", "Nothing in the next days."))]
-                : home.Events.Select(item => Rows.Event(item, home.Today, () => Open(Place.Calendar, () => new EventPage(Window, item.EventId, item.Date, ToToday)), showsDay: true)), Ui.Link(T("Kalender", "Calendar"), () => Window.Go(Place.Calendar))));
-        page.Children.Add(new SideBySide(left, right, 640, 0.52, 16));
+                : home.Events.Select(item => Rows.Event(item, Study.Me?.Groups.FirstOrDefault(group => group.Id == item.Shared?.Group)?.Color, () => Open(Place.Calendar, () => new EventPage(Window, item.EventId, item.Date, ToToday)))), Ui.Link(T("Kalender", "Calendar"), () => Window.Go(Place.Calendar))));
+        page.Children.Add(new SideBySide(left, right, 640, 0.52));
         ShowNow(home);
-        _scroll.Content = page;
+        Scroll(page, Wide);
         if (!home.HasLessons && !Study.IsUniversity && Study.Has("timetable")) _ = ShowAsync(Study.Periods(), periods =>
         {
             if (_needsTimes == (periods.Count == 0)) return;
@@ -170,7 +168,7 @@ internal sealed class TodayPage : Page
         ((TextBlock)times.Children[0]).FontWeight = FontWeight.SemiBold;
         List<string> details = [.. new[] { slot.Kind == LessonKind.Lesson ? null : Words.Of(slot.Kind), slot.Room, slot.Teacher, slot.Note }.OfType<string>().Where(text => text.Length > 0)];
         var words = new StackPanel { Margin = new Thickness(12, 0), Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
-        var name = Ui.Text(slot.Subject.Name, wraps: false).Use(TextBlock.ForegroundProperty, slot.TakesPlace ? "Mat.Text" : "Mat.TextFaint");
+        var name = Ui.Text(slot.Subject.Name, wraps: false).Use(TextBlock.ForegroundProperty, slot.TakesPlace ? "Mat.Text" : "Mat.TextMuted");
         name.FontWeight = isNow ? FontWeight.SemiBold : FontWeight.Medium;
         if (!slot.TakesPlace) name.TextDecorations = TextDecorations.Strikethrough;
         words.Children.Add(name);
@@ -214,7 +212,7 @@ internal sealed class TodayPage : Page
 
     private Control Line(Homework item, bool showsDue) => Rows.Homework(item, done => Run(async () =>
     {
-        var now = await Study.CheckHomeworkAsync(item.Id, done, Left);
+        var now = await Study.CheckHomeworkAsync(item.Id, done);
         if (now.Done) _checked[item.Id] = now;
         else _checked.Remove(item.Id);
         await LoadAsync();

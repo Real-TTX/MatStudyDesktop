@@ -130,7 +130,7 @@ internal sealed class WeekGrid : Grid
         var round = new Border { MinWidth = 26, Height = 26, CornerRadius = new CornerRadius(13), Child = number };
         if (isToday) round.Use(Border.BackgroundProperty, "Mat.Accent");
         var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Children = { name, round } }.Named(Words.LongDay(day.Date) + (day.Free is { } off ? ", " + off : ""));
-        if (day.Free is { } free && day.Lessons.Count > 0) line.Children.Add(Ui.Text(free, "MatText.Faint", wraps: false));
+        if (day.Free is { } free && day.Lessons.Count > 0) line.Children.Add(Ui.Text(free, "MatText.Muted", wraps: false));
         return line;
     }
 

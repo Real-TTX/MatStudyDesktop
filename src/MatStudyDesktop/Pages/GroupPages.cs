@@ -1,6 +1,5 @@
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
 using MatDesktop;
@@ -13,13 +12,12 @@ namespace MatStudyDesktop.Pages;
 /// <summary>The groups of the person.</summary>
 internal sealed class GroupsPage : Page
 {
-    private readonly ScrollViewer _scroll = new() { HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+    private readonly Button _new;
 
     public GroupsPage(MainWindow window) : base(window, T("Gruppen", "Groups"))
     {
         Frame.AddHeaderButton(Ui.Button("mail", T("Einladung annehmen", "Accept an invitation"), () => Window.Open(Place.Groups, () => new JoinPage(Window, ToGroups))));
-        Frame.AddHeaderButton(Ui.Button("plus", T("Neue Gruppe", "New group"), New, isPrimary: true));
-        Frame.Body = _scroll;
+        Frame.AddHeaderButton(_new = Ui.Button("plus", T("Neue Gruppe", "New group"), New, isPrimary: true));
         Draw();
     }
 
@@ -35,14 +33,16 @@ internal sealed class GroupsPage : Page
 
     private void Draw()
     {
+        // The button of the empty page is the only one then.
+        _new.IsVisible = Study.Me?.Groups.Count > 0;
         if (Study.Me?.Groups is not { Count: > 0 } groups)
         {
-            _scroll.Content = new MatEmptyState("users", Words.Pick(T("Noch keine Klasse oder Gruppe", "No class or group yet"), T("Noch keine Lerngruppe", "No study group yet")), T("Leg eine an und lade die anderen ein.", "Make one and invite the others."), Ui.Button("plus", T("Neue Gruppe", "New group"), New, isPrimary: true));
+            Frame.Body = new MatEmptyState("users", Words.Pick(T("Noch keine Klasse oder Gruppe", "No class or group yet"), T("Noch keine Lerngruppe", "No study group yet")), T("Leg eine an und lade die anderen ein.", "Make one and invite the others."), Ui.Button("plus", T("Neue Gruppe", "New group"), New, isPrimary: true));
             return;
         }
-        var cards = new CardGrid(300, most: 3) { Margin = new Thickness(0, 0, 16, 8) };
+        var cards = new CardGrid(300, 3);
         cards.Children.AddRange(groups.Select(Card));
-        _scroll.Content = cards;
+        Scroll(cards, Wide);
     }
 
     private Border Card(Group group)
@@ -59,7 +59,6 @@ internal sealed class GroupsPage : Page
 /// <summary>A group with its members.</summary>
 internal sealed class GroupPage : Page
 {
-    private readonly ScrollViewer _scroll = new() { HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
     private readonly Button _invite, _edit;
     private readonly long _id;
     private readonly Action _back;
@@ -73,8 +72,7 @@ internal sealed class GroupPage : Page
         _edit.IsVisible = _invite.IsVisible = false;
         Frame.AddHeaderButton(_edit);
         Frame.AddHeaderButton(_invite);
-        Frame.Body = _scroll;
-        Frame.SetFooter(new MatActionBar { Children = { Back(back) } });
+        Foot(back);
     }
 
     public override void New()
@@ -101,7 +99,7 @@ internal sealed class GroupPage : Page
             right.Children.Add(Ui.Card(row, 14));
         }
         right.Children.Add(Ui.Button("logout", T("Gruppe verlassen", "Leave the group"), () => _ = LeaveGroupAsync(detail)).AtLeft());
-        _scroll.Content = new SideBySide(members, right, 700, 0.6, 16) { Margin = new Thickness(0, 0, 16, 8) };
+        Scroll(new SideBySide(members, right, 700, 0.6), Wide);
     }
 
     private Control Line(Group group, Member member)
@@ -123,7 +121,7 @@ internal sealed class GroupPage : Page
     private async Task ShowTimetableAsync(bool on)
     {
         // Also after a refusal: the switch goes back to what is true.
-        await TryAsync(() => Study.ShowTimetableAsync(_id, on, Left));
+        await TryAsync(() => Study.ShowTimetableAsync(_id, on));
         await LoadAsync();
     }
 
@@ -141,7 +139,7 @@ internal sealed class MemberPage : Page
     public MemberPage(MainWindow window, Group group, Member member, Action back) : base(window, member.Name, group.Name)
     {
         var role = new RoleChoice(member.Role);
-        Frame.Body = MatPage.FormBody(Fields.Add("role", T("Rolle", "Role"), role), 560);
+        Scroll(Fields.Add("role", T("Rolle", "Role"), role), 560);
         Frame.SetFooter(MatPage.FormActions(Save(() => Study.SaveMemberAsync(group.Id, member.Id, role.Chosen, Left), back), Back(back),
             Delete(F("{0} entfernen", "Remove {0}", member.Name), F("Was {0} geteilt hat, geht mit. Offene Links gelten dann nicht mehr.", "What {0} shared goes too. Open links end too.", member.Name), () => Study.RemoveMemberAsync(group.Id, member.Id, Left), back, T("Entfernen", "Remove"))));
     }
@@ -175,7 +173,7 @@ internal sealed class GroupForm : Page
         var used = (Study.Me?.Groups ?? []).Select(group => group.Color).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var name = new TextBox { Text = item?.Name ?? "", MaxLength = 100, Watermark = Words.Pick(T("z. B. Klasse 9b", "e.g. Class 9b"), T("z. B. Lerngruppe Mathe", "e.g. Study group Maths")) };
         var colour = new ColourChoice(Study.Colors, item?.Color ?? Study.Colors.FirstOrDefault(one => !used.Contains(one)));
-        Frame.Body = MatPage.FormBody(new StackPanel { Spacing = 16, Children = { Fields.Add("name", "Name", name), Fields.Add("color", T("Farbe", "Colour"), colour) } }, 560);
+        Scroll(new StackPanel { Spacing = 16, Children = { Fields.Add("name", "Name", name), Fields.Add("color", T("Farbe", "Colour"), colour) } }, 560);
         GroupDetail? saved = null;
         Frame.SetFooter(MatPage.FormActions(Save(async () => saved = await Study.SaveGroupAsync(item?.Id, name.Text ?? "", colour.Chosen, Left), () =>
         {
@@ -183,7 +181,7 @@ internal sealed class GroupForm : Page
             if (item is null) window.Open(Place.Groups, () => new GroupPage(window, saved!.Group.Id, ToGroups));
             else back();
         }), Back(back), item is null ? null : Delete(T("Gruppe löschen", "Delete group"), T("Sie verschwindet bei allen. Geteiltes bleibt bei denen, die es eingetragen haben.", "It disappears for everybody. What was shared stays with whoever entered it."), () => Study.DeleteGroupAsync(item.Id, Left), ToGroups)));
-        AttachedToVisualTree += (_, _) => Ui.Post(() => name.Focus());
+        Begin(name);
     }
 }
 
@@ -196,8 +194,8 @@ internal sealed class InvitePage : Page
     public InvitePage(MainWindow window, Group group, Action back) : base(window, T("Einladen", "Invite"), group.Name)
     {
         _group = group;
-        Frame.Body = new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = new SideBySide(_new, _open, 700, gap: 16) { Margin = new Thickness(0, 0, 16, 8) } };
-        Frame.SetFooter(new MatActionBar { Children = { Back(back) } });
+        Scroll(new SideBySide(_new, _open, 700), Wide);
+        Foot(back);
         Ask();
     }
 
@@ -260,14 +258,14 @@ internal sealed class JoinPage : Page
     {
         _back = back;
         Ask();
-        AttachedToVisualTree += (_, _) => Ui.Post(() => _link.Focus());
+        Begin(_link);
     }
 
     private void Ask()
     {
         Guid key = default;
         InvitationLook? look = null;
-        Frame.Body = MatPage.FormBody(Fields.Add("link", T("Der Link, den du bekommen hast", "The link you were sent"), _link), 560);
+        Scroll(Fields.Add("link", T("Der Link, den du bekommen hast", "The link you were sent"), _link), 560);
         Frame.SetFooter(MatPage.FormActions(Save(async () =>
         {
             key = Core.Business.Study.KeyOf(_link.Text ?? "") ?? throw new FormException("link", T("Das ist kein Einladungslink.", "This is not an invitation link."));
@@ -282,8 +280,7 @@ internal sealed class JoinPage : Page
         var text = look.AlreadyMember ? T("Du bist schon in dieser Gruppe.", "You are in this group already.") : look.InvitedBy is { Length: > 0 } by ? F("{0} lädt dich in diese Gruppe ein.", "{0} invites you to this group.", by) : T("Du bist in diese Gruppe eingeladen.", "You are invited to this group.");
         var words = new StackPanel { Margin = new Thickness(14, 0, 0, 0), Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Children = { name, Ui.Text(text, "MatText.Muted") } };
         var card = Ui.Card(new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Children = { People.Round(look.GroupName[..1].ToUpper(Culture), Study.Colors[0], 44), words.Cell(0, 1) } });
-        card.VerticalAlignment = VerticalAlignment.Top;
-        Frame.Body = MatPage.FormBody(card, 560);
+        Scroll(card, 560);
         void ToGroup() => Window.Open(Place.Groups, () => new GroupPage(Window, look.Group, () => Window.Go(Place.Groups)));
         Frame.SetFooter(new MatActionBar { Children = { look.AlreadyMember ? Ui.Button("users", T("Gruppe öffnen", "Open the group"), ToGroup, isPrimary: true) : Save(() => Study.JoinAsync(key, Left), ToGroup, T("Beitreten", "Join")), Back(Ask) } });
     }
@@ -293,6 +290,7 @@ internal sealed class JoinPage : Page
 internal sealed class MemberTimetablePage : Page
 {
     private readonly ContentControl _week = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
+    private readonly TextBlock _dates = Ui.WayWords();
     private readonly Group _group;
     private readonly Member _member;
     private DateOnly _monday = ThisWeek;
@@ -300,13 +298,9 @@ internal sealed class MemberTimetablePage : Page
     public MemberTimetablePage(MainWindow window, Group group, Member member, Action back) : base(window, F("Stundenplan von {0}", "{0}’s timetable", member.Name))
     {
         (_group, _member) = (group, member);
-        Frame.SetToolbar(new StackPanel
-        {
-            Orientation = Orientation.Horizontal, Spacing = 6,
-            Children = { Ui.Icon("chevron-left", T("Vorherige Woche", "Previous week"), () => Turn(_monday.AddDays(-7))), Ui.Button("calendar-today", T("Heute", "Today"), () => Turn(ThisWeek)), Ui.Icon("chevron-right", T("Nächste Woche", "Next week"), () => Turn(_monday.AddDays(7))) }
-        });
+        Frame.SetToolbar(Ui.Ways(T("Vorherige Woche", "Previous week"), T("Nächste Woche", "Next week"), by => Turn(_monday.AddDays(7 * by)), Ui.Today(() => Turn(ThisWeek)), _dates));
         Frame.Body = _week;
-        Frame.SetFooter(new MatActionBar { Children = { Back(back) } });
+        Foot(back);
     }
 
     /// <summary>At the weekend the next one.</summary>
@@ -321,7 +315,7 @@ internal sealed class MemberTimetablePage : Page
     public override Task LoadAsync()
     {
         var monday = _monday;
-        Frame.Subtitle = $"{Words.Brief(monday)} – {Words.Brief(monday.AddDays(6))}";
+        _dates.Text = Words.Days(monday, monday.AddDays(4));
         return ShowAsync(Study.TimetableOf(_group.Id, _member.Id, monday, monday.AddDays(6)), days => { if (monday == _monday) Show(days); });
     }
 
@@ -332,6 +326,7 @@ internal sealed class MemberTimetablePage : Page
             _week.Content = new MatEmptyState("grid", T("Keine Stunden in dieser Woche", "No lessons in this week"), F("{0} hat in dieser Woche nichts eingetragen.", "{0} has nothing in this week.", _member.Name));
             return;
         }
+        _dates.Text = Words.Days(_monday, WeekGrid.Shown(days)[^1].Date);
         _week.Content = new WeekGrid(days, [], null, null);
     }
 }

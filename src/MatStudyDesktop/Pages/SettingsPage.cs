@@ -101,7 +101,9 @@ internal sealed class SettingsPage : Page
             else if (time.Time != _notifications?.Evening) SaveNotifications(all => all with { Evening = time.Time });
         }
         time.LostFocus += (_, _) => Take();
-        time.DropDownClosed += (_, _) => Take();
+        // It also closes while somebody types and nothing in it fits any more.
+        time.DropDownClosed += (_, _) => { if (time.SelectedItem as string == time.Text) Take(); };
+        time.KeyDown += (_, e) => { if (e.Key == Avalonia.Input.Key.Enter) Take(); };
         var isLast = !Study.Has("cards");
         _ofThePerson.Children.Add(MatFormFields.Row(T("Uhrzeit", "Time"), now.Evening is null ? T("Ohne Uhrzeit kommt keine Nachricht.", "Without a time there is no notification.") : T("Gilt auf allen Geräten.", "The same on all devices."), time, isLast));
         if (isLast) return;
@@ -113,7 +115,7 @@ internal sealed class SettingsPage : Page
     private void SaveNotifications(Func<Core.Models.Notifications, Core.Models.Notifications> change) => Run(async () =>
     {
         if (Study.Me?.Notifications is not { } now) return;
-        try { await Study.SaveNotificationsAsync(change(now), Left); }
+        try { await Study.SaveNotificationsAsync(change(now)); }
         // What is shown is what is true, also after a refusal.
         finally { ShowNotifications(); }
     });

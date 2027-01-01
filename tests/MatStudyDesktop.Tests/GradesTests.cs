@@ -11,23 +11,7 @@ namespace MatStudyDesktop.Tests;
 /// <summary>Grades, averages and the degree in the window.</summary>
 public sealed class GradesTests : WindowTest
 {
-    private static MatFormField Field(Window window, string label) => window.GetVisualDescendants().OfType<MatFormField>().First(field => field.IsEffectivelyVisible && field.Label == label);
-    private static TextBox Box(Window window, string label) => (TextBox)Field(window, label).Content!;
-    private static Task HasAsync(Window window, string label) => Until(() => window.GetVisualDescendants().OfType<MatFormField>().Any(field => field.Label == label), () => "no field " + label);
     private static long IdOf(MainWindow window, FakeStudy server, string name) => server.Rows("subjects").First(row => row.Id("term") == window.Core.Study.Term!.Id && row.Text("name") == name).Id("id")!.Value;
-
-    private static async Task ConfirmAsync(Window window, string answer)
-    {
-        await Until(() => window.OwnedWindows.Count == 1, () => "no question");
-        await PressAsync(window.OwnedWindows[0], answer);
-    }
-
-    /// <summary>A picture, and nothing went wrong on the page.</summary>
-    private static async Task Picture(Window window, string name)
-    {
-        await Shot(window, name);
-        Assert.DoesNotContain(window.GetVisualDescendants().OfType<MatInfoBar>(), bar => bar.HasMessage);
-    }
 
     private static async Task WalkAsync(MainWindow window, FakeStudy server, string prefix, bool isStudent)
     {
@@ -66,7 +50,7 @@ public sealed class GradesTests : WindowTest
     public Task Every_page_of_a_pupil_opens(string language) => Run(language, async (place, _, window) =>
     {
         await WalkAsync(window, place.Server, "60", false);
-        (window.Width, window.Height) = (window.MinWidth, window.MinHeight);
+        Narrow(window);
         await WalkAsync(window, place.Server, "61-narrow", false);
     });
 
@@ -75,7 +59,7 @@ public sealed class GradesTests : WindowTest
     public Task Every_page_of_a_student_opens(string language) => Run(language, async (place, _, window) =>
     {
         await WalkAsync(window, place.Server, "62-uni", true);
-        (window.Width, window.Height) = (window.MinWidth, window.MinHeight);
+        Narrow(window);
         await WalkAsync(window, place.Server, "63-uni-narrow", true);
     }, isStudent: true);
 
@@ -100,22 +84,23 @@ public sealed class GradesTests : WindowTest
         await Says(window, "Mathe");
         window.Current!.New();
         await HasAsync(window, "Note");
-        Box(window, "Note").Text = "2+";
+        FormBox(window, "Note").Text = "2+";
         await PressAsync(window, "Speichern");
-        await Until(() => Field(window, "Fach").Error == "Bitte wähle etwas aus der Liste.");
+        await Until(() => FormField(window, "Fach").Error == "Bitte wähle etwas aus der Liste.");
 
         var maths = IdOf(window, place.Server, "Mathe");
         window.Open(Place.Grades, () => new SubjectGradesPage(window, maths, () => window.Go(Place.Grades)));
         await Says(window, "Mathe");
         window.Current!.New();
         await HasAsync(window, "Note");
-        Box(window, "Note").Text = "sehr gut";
+        FormBox(window, "Note").Text = "sehr gut";
         await PressAsync(window, "Speichern");
-        await Until(() => Field(window, "Note").Error == "1 bis 6, auch 2+, 2- oder 2-3");
+        await Until(() => FormField(window, "Note").Error == "1 bis 6, auch 2+, 2- oder 2-3");
         await Picture(window, "64-refused");
-        Box(window, "Note").Text = "2+";
-        Box(window, "Wofür").Text = "Kopfrechnen";
-        Box(window, "Gewicht").Text = "0,5";
+        FormBox(window, "Note").Text = "2+";
+        Assert.Null(FormField(window, "Note").Error);
+        FormBox(window, "Wofür").Text = "Kopfrechnen";
+        FormBox(window, "Gewicht").Text = "0,5";
         await PressAsync(window, "Speichern");
         await Says(window, "Kopfrechnen", "2+");
         var made = place.Server.Rows("grades").Find(row => row.Text("title") == "Kopfrechnen")!;
@@ -123,9 +108,9 @@ public sealed class GradesTests : WindowTest
 
         await PressAsync(window, "2+: Kopfrechnen, Do, 14. Januar, Schriftlich, zählt 0,5×");
         await HasAsync(window, "Note");
-        Assert.Equal("2+", Box(window, "Note").Text);
+        Assert.Equal("2+", FormBox(window, "Note").Text);
         await PressAsync(window, "Note löschen");
-        await ConfirmAsync(window, "Löschen");
+        await AnswerAsync(window, "Löschen");
         await Until(() => window.Current is SubjectGradesPage);
         await Until(() => !Texts(window).Contains("Kopfrechnen"));
         Assert.DoesNotContain(made, place.Server.Rows("grades"));
@@ -138,8 +123,8 @@ public sealed class GradesTests : WindowTest
         var exam = new Exam(777, new SubjectName(maths, "Mathe", "Ma", "#000000"), "Gleichungen", ExamKind.Written, FakeStudy.Today.AddDays(-3), null, null, null, null, [], null, null, false, null, null, true);
         window.Open(Place.Exams, () => new GradeForm(window, null, null, exam, () => window.Go(Place.Grades)));
         await HasAsync(window, "Note");
-        Assert.Equal("Gleichungen", Box(window, "Wofür").Text);
-        Box(window, "Note").Text = "3-4";
+        Assert.Equal("Gleichungen", FormBox(window, "Wofür").Text);
+        FormBox(window, "Note").Text = "3-4";
         await PressAsync(window, "Speichern");
         await Until(() => window.Current is GradesPage);
         var made = place.Server.Rows("grades")[^1];
@@ -152,24 +137,24 @@ public sealed class GradesTests : WindowTest
         var maths = IdOf(window, place.Server, "Mathe");
         window.Open(Place.Grades, () => new SubjectGradesPage(window, maths, () => window.Go(Place.Grades)));
         await HasAsync(window, "Wunschnote");
-        Box(window, "Wunschnote").Text = "1";
-        Box(window, "Gewicht").Text = "0,1";
+        FormBox(window, "Wunschnote").Text = "1";
+        FormBox(window, "Gewicht").Text = "0,1";
         await PressAsync(window, "Berechnen");
         await Says(window, "Mit einer Note nicht zu schaffen");
         await Picture(window, "65-need-out-of-reach");
-        Box(window, "Wunschnote").Text = "6";
+        FormBox(window, "Wunschnote").Text = "6";
         await PressAsync(window, "Berechnen");
         await Says(window, "Jede Note reicht");
-        Box(window, "Gewicht").Text = "viel";
+        FormBox(window, "Gewicht").Text = "viel";
         await PressAsync(window, "Berechnen");
-        await Until(() => Field(window, "Gewicht").Error == "Bitte eine Zahl eingeben.");
-        Box(window, "Gewicht").Text = "1";
-        Box(window, "Wunschnote").Text = "gut";
+        await Until(() => FormField(window, "Gewicht").Error == "Bitte eine Zahl eingeben.");
+        FormBox(window, "Gewicht").Text = "1";
+        FormBox(window, "Wunschnote").Text = "gut";
         await PressAsync(window, "Berechnen");
-        await Until(() => Field(window, "Wunschnote").Error is not null);
-        Box(window, "Wunschnote").Text = "";
+        await Until(() => FormField(window, "Wunschnote").Error is not null);
+        FormBox(window, "Wunschnote").Text = "";
         await PressAsync(window, "Berechnen");
-        await Until(() => Field(window, "Wunschnote").Error == "Bitte ausfüllen.");
+        await Until(() => FormField(window, "Wunschnote").Error == "Bitte ausfüllen.");
         Assert.Contains(place.Server.Asked, call => call.Path.StartsWith($"subjects/{maths}/need", StringComparison.Ordinal) && call.Path.Contains("weight=0.1", StringComparison.Ordinal));
     });
 
@@ -183,9 +168,9 @@ public sealed class GradesTests : WindowTest
         await Until(() => Named("Bereich").Count == 3);
         Named("Gewicht")[2].Text = "0,5";
         await PressAsync(window, "Speichern");
-        await Until(() => Field(window, "Gewichte").Error is not null);
+        await Until(() => FormField(window, "Gewichte").Error is not null);
         Named("Bereich")[2].Text = "Projekt";
-        Box(window, "Wunschnote").Text = "1";
+        FormBox(window, "Wunschnote").Text = "1";
         await PressAsync(window, "Speichern");
         await Until(() => window.Current is GradesPage);
         var saved = place.Server.Find("subjects", subject.Id)!;
@@ -201,16 +186,16 @@ public sealed class GradesTests : WindowTest
         await Says(window, "36", "von 180 ECTS", "33 laufen", "Bestanden");
         await PressAsync(window, "Ziel ändern");
         await HasAsync(window, "ECTS bis zum Abschluss");
-        Box(window, "ECTS bis zum Abschluss").Text = "viele";
+        FormBox(window, "ECTS bis zum Abschluss").Text = "viele";
         await PressAsync(window, "Speichern");
-        await Until(() => Field(window, "ECTS bis zum Abschluss").Error == "Bitte eine Zahl eingeben.");
-        Box(window, "ECTS bis zum Abschluss").Text = "210";
+        await Until(() => FormField(window, "ECTS bis zum Abschluss").Error == "Bitte eine Zahl eingeben.");
+        FormBox(window, "ECTS bis zum Abschluss").Text = "210";
         await PressAsync(window, "Speichern");
         await Says(window, "von 210 ECTS");
 
         window.Current!.New();
         await HasAsync(window, "Note");
-        Box(window, "Note").Text = "bestanden";
+        FormBox(window, "Note").Text = "bestanden";
         window.GetVisualDescendants().OfType<Choice<long?>>().First().SelectedIndex = 1;
         await PressAsync(window, "Speichern");
         await Until(() => window.Current is GradesPage);

@@ -74,6 +74,8 @@ internal sealed partial class FakeStudy : HttpMessageHandler
     /// <summary>The timetables of the members who show theirs, by "group/member".</summary>
     public Dictionary<string, List<JsonObject>> MemberPlans { get; }
     public bool IsAway { get; set; }
+    /// <summary>No answer comes before this has ended.</summary>
+    public Task Silence { get; set; } = Task.CompletedTask;
     public bool IsSignedOut { get; set; }
     /// <summary>False: a MatCloud from before MatStudy.</summary>
     public bool KnowsMatStudy { get; set; } = true;
@@ -93,6 +95,11 @@ internal sealed partial class FakeStudy : HttpMessageHandler
 
     public List<JsonObject> Rows(string table) => Tables.TryGetValue(table, out var rows) ? rows : Tables[table] = [];
     public JsonObject? Find(string table, long? id) => id is null ? null : Rows(table).Find(row => row.Id("id") == id);
+    public JsonObject Added(string table, JsonObject row)
+    {
+        Rows(table).Add(row);
+        return row;
+    }
     /// <summary>The number of something new.</summary>
     public long New() => ++_next;
     public long TermId => Me.Id("term") ?? 0;
@@ -101,9 +108,11 @@ internal sealed partial class FakeStudy : HttpMessageHandler
     public JsonNode? SubjectName(long? id) => Find("subjects", id) is { } subject ? new JsonObject { ["id"] = id, ["name"] = subject.Text("name"), ["short"] = subject.Text("short"), ["color"] = subject.Text("color") } : null;
 
     /// <summary>Who shared it: the person, with this group; null without one.</summary>
-    public JsonNode? Shared(long? group) => Groups.FirstOrDefault(one => one.Id("id") == group) is { } found && group is not null
+    public JsonNode? Shared(long? group) => GroupOf(group) is { } found
         ? new JsonObject { ["group"] = group, ["groupName"] = found.Text("name"), ["name"] = Me["person"]!.AsObject().Text("name"), ["isMe"] = true, ["canUnshare"] = true } : null;
     public IEnumerable<JsonObject> Groups => Me["groups"]!.AsArray().Select(group => group!.AsObject());
+    public JsonObject? GroupOf(long? id) => Groups.FirstOrDefault(group => group.Id("id") == id);
+    public static DateOnly MondayOf(DateOnly day) => day.AddDays(-(((int)day.DayOfWeek + 6) % 7));
 
     /// <summary>Takes something out of its group: one's own stays, that of somebody else is gone.</summary>
     public HttpResponseMessage Unshare(string table, long id)
@@ -166,6 +175,7 @@ internal sealed partial class FakeStudy : HttpMessageHandler
         var isCloud = url.AbsolutePath.StartsWith("/api/v1/", StringComparison.Ordinal);
         if (isCloud && !request.Headers.Contains("X-MatCloud-Protocol")) return Problem(HttpStatusCode.BadRequest, "protocol", "");
         var path = url.AbsolutePath[(url.AbsolutePath.StartsWith("/api/v1/study/", StringComparison.Ordinal) ? "/api/v1/study/" : isCloud ? "/api/v1/" : "/api/apps/v1/").Length..];
+        await Silence.WaitAsync(cancellationToken);
         lock (_gate)
         {
             _asked.Add((request.Method.Method, path + url.Query, body));

@@ -21,7 +21,7 @@ public sealed class WindowTests : WindowTest
         }
         window.Go(Place.About);
         await Shot(window, "91-about");
-        (window.Width, window.Height) = (window.MinWidth, window.MinHeight);
+        Narrow(window);
         await Shot(window, "92-narrow-about");
     });
 
@@ -52,6 +52,73 @@ public sealed class WindowTests : WindowTest
         await Assert.ThrowsAsync<Core.Server.StudyException>(() => app.Study.RefreshAsync());
         await Until(() => window.Current is ConnectPage);
         await Shot(window, "94-signed-out");
+    });
+
+    [Fact]
+    public Task A_form_survives_another_term_from_elsewhere_and_goes_when_somebody_chooses_one() => Run("de", async (place, app, window) =>
+    {
+        var first = app.Study.Term!.Id;
+        var terms = place.Server.Rows("terms");
+        window.Open(Place.Subjects, () => new TermsPage(window, () => window.Go(Place.Subjects)));
+        await PressAsync(window, "Nächstes Halbjahr");
+        await Until(() => app.Study.Me!.Terms.Count == 2);
+        window.Open(Place.Subjects, () => new SubjectForm(window, null, () => window.Go(Place.Subjects)));
+        await HasAsync(window, "Name");
+        FormBox(window, "Name").Text = "Kunst";
+
+        var second = terms.Find(term => term.Id("id") != first)!.Id("id")!.Value;
+        place.Server.Me["term"] = second;
+        await app.Study.RefreshAsync();
+        await Until(() => window.Said[0] == "2. Halbjahr 2026/27");
+        Assert.Equal("Kunst", FormBox(window, "Name").Text);
+        await PressAsync(window, "Speichern");
+        await Until(() => place.Server.Rows("subjects").Exists(row => row.Text("name") == "Kunst"));
+        Assert.Equal(first, place.Server.Rows("subjects").Find(row => row.Text("name") == "Kunst")!.Id("term"));
+
+        await Until(() => window.Current is SubjectsPage);
+        window.Open(Place.Subjects, () => new SubjectForm(window, null, () => window.Go(Place.Subjects)));
+        await HasAsync(window, "Name");
+        var switcher = window.GetVisualDescendants().OfType<TermSwitcher>().Single();
+        switcher.Flyout!.ShowAt(switcher);
+        var entry = ((MatDesktop.MatFreshMenu)switcher.Flyout).Entries.OfType<MenuItem>().First(item => item.Header is string name && name.StartsWith("1. Halbjahr 9b", StringComparison.Ordinal));
+        entry.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        await Until(() => window.Current is SubjectsPage && window.Said[0] == "1. Halbjahr 9b");
+    });
+
+    [Fact]
+    public void The_days_of_the_pages_begin_anew_with_the_next_day()
+    {
+        try
+        {
+            Words.Fixed = FakeStudy.Moment;
+            var memory = new Memory { TimetableDay = FakeStudy.Today.AddDays(14), CalendarDay = FakeStudy.Today.AddDays(40) };
+            Assert.Equal(FakeStudy.Today.AddDays(14), memory.TimetableDay);
+            Words.Fixed = FakeStudy.Moment.AddDays(3);
+            Assert.Equal((FakeStudy.Today.AddDays(3), FakeStudy.Today.AddDays(3)), (memory.TimetableDay, memory.CalendarDay));
+        }
+        finally { Words.Fixed = FakeStudy.Moment; }
+    }
+
+    [Fact]
+    public Task With_a_server_that_does_not_answer_there_is_a_way_back_and_what_is_known() => Run("de", async (place, app, window) =>
+    {
+        window.Open(Place.Homework, () => new HomeworkForm(window, null, () => { }));
+        await Until(() => Boxes(window).Count() > 2);
+        var silence = new TaskCompletionSource();
+        place.Server.Silence = silence.Task;
+        foreach (var make in new Func<Page>[] { () => new EventPage(window, FakeStudy.Today, () => window.Go(Place.Calendar)), () => new DeckPage(window, 2, () => window.Go(Place.Calendar)), () => new LearnPage(window, null, () => window.Go(Place.Calendar)) })
+        {
+            window.Open(Place.Calendar, make);
+            await PressAsync(window, "Zurück");
+            await Until(() => window.Current is CalendarPage);
+        }
+
+        place.Server.IsAway = true;
+        silence.SetResult();
+        await Assert.ThrowsAsync<HttpRequestException>(() => app.Study.RefreshAsync());
+        place.Server.Silence = new TaskCompletionSource().Task;
+        window.Open(Place.Homework, () => new HomeworkForm(window, null, () => { }));
+        await Until(() => Boxes(window).Count() > 2);
     });
 
     [Fact]

@@ -13,13 +13,6 @@ namespace MatStudyDesktop;
 
 internal enum Place { Today, Timetable, Homework, Exams, Grades, Cards, Calendar, Subjects, Groups, Settings, About }
 
-/// <summary>What the pages remember while the window is open, for the term that is shown.</summary>
-internal sealed partial class Memory
-{
-    public DateOnly TimetableDay { get; set; } = Words.Today;
-    public DateOnly CalendarDay { get; set; } = Words.Today;
-}
-
 /// <summary>The menu and one page beside it. Closing it leaves MatStudy next to the clock.</summary>
 internal sealed class MainWindow : MatWindow
 {
@@ -166,7 +159,10 @@ internal sealed class MainWindow : MatWindow
         if (term == Core.Study.Term?.Id) return;
         // What does not work without a connection stays as it is; the line at the foot says so.
         try { await Core.Study.ChooseTermAsync(term); }
-        catch (Exception exception) when (exception is HttpRequestException or MatStudyDesktop.Core.Server.StudyException or NotConnectedException) { }
+        catch (Exception exception) when (exception is HttpRequestException or MatStudyDesktop.Core.Server.StudyException or NotConnectedException) { return; }
+        Refresh();
+        // Who chooses another term wants to see it, also instead of a form.
+        if (_page is { IsForm: true }) Go(_place);
     }
 
     /// <summary>What a server needs for an entry of the menu; null = always there.</summary>
@@ -183,7 +179,7 @@ internal sealed class MainWindow : MatWindow
         var study = Core.Study;
         Words.IsUniversity = study.IsUniversity;
         (_items[Place.Homework].Label, _items[Place.Exams].Label, _items[Place.Subjects].Label) = (Words.Homework, Words.Exams, Words.Subjects);
-        foreach (var (place, item) in _items) item.IsVisible = FeatureOf(place) is not { } feature || study.Me is null || study.Has(feature);
+        foreach (var (place, item) in _items) item.IsVisible = place == Place.Settings || Now == Gate.Open && (FeatureOf(place) is not { } feature || study.Has(feature));
         _switcher.Show(study.Term);
         _switcher.IsVisible = Now == Gate.Open;
         _server.Show(Core);
@@ -191,8 +187,8 @@ internal sealed class MainWindow : MatWindow
         if (Now != _gate || study.Term?.Id != _term)
         {
             if (study.Term?.Id != _term) Memory = new Memory();
-            // Settings stay open: from there somebody connects or disconnects.
-            if (_place is Place.Settings or Place.About) (_gate, _term) = (Now, study.Term?.Id);
+            // Settings stay open: from there somebody connects or disconnects. A form stays when only the term has changed, or what is typed would be lost.
+            if (_place is Place.Settings or Place.About || Now == _gate && study.Term is not null && _page is { IsForm: true }) (_gate, _term) = (Now, study.Term?.Id);
             else { Go(_place); return; }
         }
         _page?.Refresh();
