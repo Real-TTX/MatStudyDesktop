@@ -39,7 +39,6 @@ internal sealed class WeekGrid : Grid
         Children.Add(new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = _board }.Cell(1, 0));
 
         foreach (var row in rows) _board.Put(new RowName(row), -1, Minute(row.Start), Minute(row.End));
-        var today = shown.ToList().FindIndex(day => day.Date == Words.Today);
         for (var at = 0; at < shown.Count; at++)
         {
             var day = shown[at];
@@ -52,10 +51,9 @@ internal sealed class WeekGrid : Grid
             }
             var isOpen = add is not null && takes?.Invoke(day.Date) != false;
             foreach (var row in rows) _board.Put(Place(day, row, isOpen && !day.Lessons.Any(slot => slot.Start <= row.Start && slot.End >= row.End) ? add : null), at, Minute(row.Start), Minute(row.End));
-            // Below the lessons: through their words it would look like one that is cancelled.
-            if (at == today) _board.ShowNow(today);
             foreach (var (slot, lane, lanes) in Lanes(day.Lessons)) _board.Put(new Block(slot, !(rows.Any(row => row.Start == slot.Start) && rows.Any(row => row.End == slot.End)), open), at, Minute(slot.Start), Minute(slot.End), 1, lane, lanes);
         }
+        if (shown.ToList().FindIndex(day => day.Date == Words.Today) is var today and >= 0) _board.ShowNow(today);
         _clock.Tick += (_, _) => _board.InvalidateArrange();
         AttachedToVisualTree += (_, _) => _clock.Start();
         DetachedFromVisualTree += (_, _) => _clock.Stop();
@@ -157,7 +155,7 @@ internal sealed class WeekGrid : Grid
         (words.TextAlignment, words.FontWeight) = (TextAlignment.Center, FontWeight.SemiBold);
         return new Border
         {
-            CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 1), Padding = new Thickness(10, 0),
+            ZIndex = 1, CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 1), Padding = new Thickness(10, 0),
             Child = new StackPanel { Spacing = 8, VerticalAlignment = VerticalAlignment.Center, Children = { Ui.Glyph("sun", "Mat.TextFaint", 22), words } }
         }.Use(Border.BackgroundProperty, "Mat.Surface3");
     }
@@ -187,6 +185,8 @@ internal sealed class WeekGrid : Grid
         private readonly StackPanel _lines = new();
         private readonly List<Fact> _facts = [];
         private readonly Border _inside;
+        private readonly Control _mark;
+        private readonly DockPanel _words;
 
         private sealed record Fact(string Words, string? Colour = null);
 
@@ -207,16 +207,15 @@ internal sealed class WeekGrid : Grid
 
             _name.Use(TextBlock.ForegroundProperty, isOff ? "Mat.TextMuted" : "Mat.Text");
             if (isOff) _name.TextDecorations = TextDecorations.Strikethrough;
-            var mark = Ui.Glyph(icon, MatTones.Text(tone), 14);
-            (mark.VerticalAlignment, mark.Margin) = (VerticalAlignment.Top, new Thickness(4, 5, 0, 0));
-            var words = new DockPanel { Margin = new Thickness(8, 0, 6, 0) };
-            if (state.Length > 0) words.Children.Add(mark.Docked(Dock.Right));
-            words.Children.Add(new StackPanel { Children = { _name, _lines } });
+            _mark = Ui.Glyph(icon, MatTones.Text(tone), 14).Docked(Dock.Right);
+            (_mark.VerticalAlignment, _mark.Margin) = (VerticalAlignment.Top, new Thickness(4, 5, 0, 0));
+            _words = new DockPanel { Children = { _mark } };
+            _words.Children.Add(new StackPanel { Children = { _name, _lines } });
             var bar = new Border { Width = 4, Background = Ui.Colour(slot.Subject.Color, isOff ? 0.35 : 1) };
-            _inside = new Border { Background = Ui.Colour(slot.Subject.Color, isOff ? 0.06 : 0.16), Child = new DockPanel { Children = { bar.Docked(Dock.Left), words } } };
+            _inside = new Border { Background = Ui.Colour(slot.Subject.Color, isOff ? 0.07 : 0.2), Child = new DockPanel { Children = { bar.Docked(Dock.Left), _words } } };
             // The colour lies on the surface, not on the empty places below it.
             var frame = new Border { CornerRadius = new CornerRadius(6), ClipToBounds = true, Child = _inside }.Use(Border.BackgroundProperty, "Mat.Surface");
-            Margin = new Thickness(0, 1);
+            (Margin, ZIndex) = (new Thickness(0, 1), 1);
 
             ToolTip.SetTip(this, string.Join('\n', all));
             var name = string.Join(", ", all.Prepend(Words.LongDay(slot.Date)));
@@ -225,8 +224,8 @@ internal sealed class WeekGrid : Grid
             {
                 var button = new Button { Content = frame, Padding = default, BorderThickness = default, MinHeight = 0, HorizontalAlignment = HorizontalAlignment.Stretch, VerticalAlignment = VerticalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch, FontWeight = FontWeight.Normal }.Themed("MatButton.Ghost").Named(name);
                 button.Click += (_, _) => open(slot);
-                button.PointerEntered += (_, _) => _inside.Background = Ui.Colour(slot.Subject.Color, isOff ? 0.12 : 0.26);
-                button.PointerExited += (_, _) => _inside.Background = Ui.Colour(slot.Subject.Color, isOff ? 0.06 : 0.16);
+                button.PointerEntered += (_, _) => _inside.Background = Ui.Colour(slot.Subject.Color, isOff ? 0.13 : 0.3);
+                button.PointerExited += (_, _) => _inside.Background = Ui.Colour(slot.Subject.Color, isOff ? 0.07 : 0.2);
                 Child = button;
             }
             SizeChanged += (_, e) => Fit(e.NewSize);
@@ -236,7 +235,10 @@ internal sealed class WeekGrid : Grid
 
         private void Fit(Size size)
         {
-            var isNarrow = size.Width < 86;
+            // Beside others there may be room for the short name only.
+            var (isNarrow, isTiny) = (size.Width < 86, size.Width < 56);
+            _mark.IsVisible = _slot.State != SlotState.Normal && !isTiny;
+            _words.Margin = isTiny ? new Thickness(3, 0, 0, 0) : new Thickness(8, 0, 6, 0);
             var above = Math.Clamp((size.Height - 19) / 2, 1, 5);
             var rest = size.Height - 19 - above * 2;
             (_name.Parent as Control)!.Margin = new Thickness(0, above, 0, 0);
@@ -247,7 +249,8 @@ internal sealed class WeekGrid : Grid
             _name.TextWrapping = TextWrapping.NoWrap;
             _name.MaxLines = 1;
             _name.Measure(Size.Infinity);
-            var free = size.Width - 18 - (_slot.State == SlotState.Normal ? 0 : 18);
+            var free = size.Width - (isTiny ? 7 : 18) - (_mark.IsVisible ? 18 : 0);
+            for (; isTiny && name.Length > 1 && _name.DesiredSize.Width > free; _name.Measure(Size.Infinity)) _name.Text = name = name[..^1];
             // A long name takes a second line where there is room for the room as well.
             if (_name.DesiredSize.Width > free && rest >= 2 * Line)
             {
@@ -258,8 +261,8 @@ internal sealed class WeekGrid : Grid
             if (lines <= 0)
             {
                 // One line for everything: the name and where, with the short name when that needs it.
-                if (_slot.Room is not { Length: > 0 } room || isNarrow) return;
-                foreach (var one in new[] { name, _slot.Subject.Short })
+                if (_slot.Room is not { Length: > 0 } room) return;
+                foreach (var one in new[] { name, _slot.Subject.Short }.Distinct())
                 {
                     _name.Text = null;
                     _name.Inlines = [new Run(one), Of(new Fact("  " + room, _slot.RoomChanged ? "Mat.WarningText" : "Mat.TextMuted"))];
@@ -270,7 +273,7 @@ internal sealed class WeekGrid : Grid
                 _name.Text = name;
                 return;
             }
-            for (var at = 0; at < Math.Min(lines, _facts.Count); at++)
+            for (var at = 0; !isTiny && at < Math.Min(lines, _facts.Count); at++)
             {
                 var line = new TextBlock { FontSize = MatTokens.Type.FsXs, Height = Line, TextTrimming = TextTrimming.CharacterEllipsis };
                 foreach (var fact in at == lines - 1 ? _facts.Skip(at) : [_facts[at]])
@@ -297,8 +300,8 @@ internal sealed class WeekGrid : Grid
         public const double Rail = 62;
         private const double Gap = 8;
         private readonly Dictionary<Control, (int Day, int Span, double Start, double End, int Lane, int Lanes)> _places = [];
-        private readonly Border _line = new() { Height = 2, IsHitTestVisible = false };
-        private readonly Ellipse _dot = new() { Width = 8, Height = 8, IsHitTestVisible = false };
+        private readonly Border _line = new() { Height = 2, IsHitTestVisible = false }, _week = new() { Height = 2, Opacity = 0.3, IsHitTestVisible = false };
+        private readonly Ellipse _dot = new() { Width = 8, Height = 8, ZIndex = 2, IsHitTestVisible = false };
         private double _scale = Natural;
         private int? _today;
 
@@ -321,12 +324,11 @@ internal sealed class WeekGrid : Grid
             Children.Add(part);
         }
 
-        /// <summary>A line goes through this day, where the time is; its dot stays above everything.</summary>
+        /// <summary>A line goes through the week where the time is, a strong one through this day. It stays below the lessons: through their words it would look like one that is cancelled.</summary>
         public void ShowNow(int day)
         {
             _today = day;
-            _dot.ZIndex = 1;
-            Children.AddRange([_line.Use(Border.BackgroundProperty, "Mat.Danger"), _dot.Use(Shape.FillProperty, "Mat.Danger")]);
+            Children.AddRange([_week.Use(Border.BackgroundProperty, "Mat.Danger"), _line.Use(Border.BackgroundProperty, "Mat.Danger"), _dot.Use(Shape.FillProperty, "Mat.Danger")]);
         }
 
         private Rect Of(Control part, double width)
@@ -345,6 +347,7 @@ internal sealed class WeekGrid : Grid
         {
             var width = double.IsInfinity(available.Width) ? 900 : available.Width;
             foreach (var part in _places.Keys) part.Measure(Of(part, width).Size);
+            _week.Measure(available);
             _line.Measure(available);
             _dot.Measure(available);
             return new Size(width, Tall);
@@ -355,9 +358,10 @@ internal sealed class WeekGrid : Grid
             foreach (var part in _places.Keys) part.Arrange(Of(part, final.Width));
             if (_today is not { } day) return final;
             var now = (Minute(TimeOnly.FromDateTime(Words.Now)) - from) * Scale;
-            (_line.IsVisible, _dot.IsVisible) = (now >= 0 && now <= Tall, now >= 0 && now <= Tall);
+            _week.IsVisible = _line.IsVisible = _dot.IsVisible = now >= 0 && now <= Tall;
             var column = (final.Width - Rail) / days;
-            _line.Arrange(new Rect(Rail + day * column, now - 1, column, 2));
+            _week.Arrange(new Rect(Rail, now - 1, final.Width - Rail, 2));
+            _line.Arrange(new Rect(Rail + day * column + Gap / 2, now - 1, column - Gap, 2));
             _dot.Arrange(new Rect(Rail + day * column + Gap / 2 - 4, now - 4, 8, 8));
             return final;
         }

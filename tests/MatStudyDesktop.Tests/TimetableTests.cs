@@ -1,5 +1,8 @@
 using System.Text.Json.Nodes;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.VisualTree;
 using MatDesktop;
 using MatStudyDesktop.Controls;
@@ -290,6 +293,28 @@ public sealed class TimetableTests : WindowTest
         await PressAsync(window, "Speichern und weiter");
         await Until(() => window.Current is TimetablePage);
         Assert.Contains(place.Server.Rows("lessons"), row => row.Id("subject") == 9 && row.Int("weekday") == 5 && row.Text("start") == "14:50");
+    }, before: Others);
+
+    [Fact]
+    public Task A_double_click_on_an_empty_place_adds_a_lesson_there() => Run("de", async (_, _, window) =>
+    {
+        await WeekAsync(window);
+        Button? plus = null;
+        await Until(() => (plus = window.GetVisualDescendants().OfType<Button>().FirstOrDefault(button => Name(button) == "Stunde eintragen, Mittwoch, 14:00")) is { Bounds.Width: > 0 });
+        Assert.Equal(0, plus!.Opacity);
+        // Beside the plus.
+        var at = plus.TranslatePoint(new Point(-40, 10), window)!.Value;
+        window.MouseMove(at);
+        await Until(() => plus.Opacity == 1);
+        await Shot(window, "25-plus");
+        for (var click = 0; click < 2; click++)
+        {
+            window.MouseDown(at, MouseButton.Left);
+            window.MouseUp(at, MouseButton.Left);
+        }
+        await Until(() => window.Current is LessonPage && window.GetVisualDescendants().OfType<ComboBox>().Any(box => box.IsEffectivelyVisible));
+        Assert.Equal("Mittwoch", Box(window, "Wochentag").SelectedItem);
+        Assert.StartsWith("7. Stunde", (string)Box(window, "Stunde").SelectedItem!);
     }, before: Others);
 
     [Fact]

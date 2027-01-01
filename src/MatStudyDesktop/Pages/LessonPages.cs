@@ -355,7 +355,7 @@ internal sealed class SlotPage : Page
         if (_slot.Kind != LessonKind.Lesson) facts.Add(new MatFact(T("Art", "Kind"), Words.Of(_slot.Kind)));
         if (_slot.Note is { Length: > 0 } note) facts.Add(new MatFact(T("Notiz", "Note"), note));
 
-        var what = new StackPanel { Spacing = 14, Children = { Ui.Card(new MatFacts { LabelWidth = 100, Facts = facts }) } };
+        var what = new StackPanel { Spacing = 14, Children = { Ui.Card(new MatFacts { LabelWidth = 100, Facts = facts, Margin = new Thickness(0, -10) }) } };
         if (Study.Has("homework") && (plan?.Lesson.Subject ?? _slot.Subject.Id) is { } subject)
         {
             // Due with this lesson when it is still to come, else with the next one.
@@ -372,7 +372,7 @@ internal sealed class SlotPage : Page
         {
             List<Control> day = [];
             if (_slot.State != SlotState.Cancelled) day.Add(Way("x-circle", T("Entfällt", "Cancelled"), T("Nur dieses eine Mal", "Only this one time"), () => Run(() => CancelAsync(lesson, plan))));
-            day.Add(Way("edit", T("Etwas ist anders", "Something is different"), T("Raum, Zeit, Lehrkraft, Fach", "Room, time, teacher, subject"), () => Change(ChangeKind.Changed, plan)));
+            day.Add(Way("edit", T("Etwas ist anders", "Something is different"), Words.Pick(T("Raum, Zeit, Lehrkraft, Fach", "Room, time, teacher, subject"), T("Raum, Zeit, Dozent/in, Modul", "Room, time, lecturer, module")), () => Change(ChangeKind.Changed, plan)));
             day.Add(Way("repeat", T("Verschieben", "Move"), T("Auf einen anderen Tag oder eine andere Zeit", "To another day or time"), () => Change(ChangeKind.Moved, plan)));
             if (_slot.Change is { } change) day.Add(Way("undo", T("Wieder wie geplant", "As planned again"), T("Nimmt die Änderung zurück", "Takes the change back"), () => Run(async () =>
             {
@@ -387,9 +387,9 @@ internal sealed class SlotPage : Page
             ways.Children.Add(Rows.Card("calendar", LessonWords.Extra,
             [
                 Way("edit", T("Bearbeiten", "Edit"), T("Tag, Zeit, Raum oder Notiz", "Day, time, room or note"), () => Window.Open(Place.Timetable, () => new ExtraLessonPage(Window, _slot.Date, _slot, Again, _back))),
-                Way("trash", T("Löschen", "Delete"), T("Sie findet nicht statt", "It does not take place"), () => Run(async () =>
+                Way("trash", T("Löschen", "Delete"), T("Findet doch nicht statt", "Does not take place after all"), () => Run(async () =>
                 {
-                    if (!await ConfirmDialog.AskAsync(Window, Words.Pick(T("Stunde löschen?", "Delete lesson?"), T("Termin löschen?", "Delete class?")), T("Sie verschwindet aus dem Stundenplan.", "It disappears from the timetable."), T("Löschen", "Delete"), isDestructive: true)) return;
+                    if (!await ConfirmDialog.AskAsync(Window, Words.Pick(T("Stunde löschen?", "Delete lesson?"), T("Termin löschen?", "Delete class?")), Words.Pick(T("Sie verschwindet aus dem Stundenplan.", "It disappears from the timetable."), T("Er verschwindet aus dem Stundenplan.", "It disappears from the timetable.")), T("Löschen", "Delete"), isDestructive: true)) return;
                     await Study.UndoChangeAsync(extra, Left);
                     _back();
                 }))
@@ -529,9 +529,9 @@ internal sealed class PeriodsPage : Page
         foreach (var text in head.Children.OfType<TextBlock>()) text.Themed("MatText.FieldLabel").Margin = new Thickness(2, 0, 0, 0);
         foreach (var period in periods) Put(period.Number, period.Start, period.End);
         var all = Fields.Add("periods", "", new StackPanel { Spacing = 10, Children = { _list, _add } }.Named(LessonWords.Times));
-        // What the field keeps free for a refusal is the edge of the card.
-        all.Margin = new Thickness(0, 0, 0, -20);
-        Frame.Body = MatPage.FormBody(Ui.Card(new StackPanel { Spacing = 10, Children = { head, all } }, 20), 460);
+        var card = Ui.Card(new StackPanel { Spacing = 10, Children = { head, all } }, 20);
+        card.VerticalAlignment = VerticalAlignment.Top;
+        Frame.Body = MatPage.FormBody(card, 460);
         Frame.SetFooter(MatPage.FormActions(Save(SaveAsync, _back), Back(_back)));
     }, isAsking: true);
 
