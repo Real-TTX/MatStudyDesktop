@@ -124,7 +124,7 @@ internal sealed class ExamPage : WorkPage
         Frame.Subtitle = item.Date >= Words.Today ? $"{Words.LongDay(item.Date)} · {Words.Until(item.Date)}" : Words.LongDay(item.Date);
         List<MatFact?> facts = [new MatFact(Words.Subject, item.Subject?.Name ?? "–"), new MatFact(T("Art", "Kind"), Words.Of(item.Kind)), item.Start is { } start ? new MatFact(T("Uhrzeit", "Time"), Words.Times(start, item.End)) : null,
             item.Room is { Length: > 0 } room ? new MatFact(T("Raum", "Room"), room) : null, item.Date >= Words.Today ? new MatFact(T("Erinnerung", "Reminder"), Words.Reminder(item.ReminderDays * 1440)) : null, SharedFact(item.Shared)];
-        var left = new StackPanel { Spacing = 16, Children = { Ui.Card(new MatFacts { LabelWidth = 110, Facts = [.. facts.OfType<MatFact>()] }) } };
+        var left = new StackPanel { Spacing = 16, Children = { Facts(facts) } };
         if (item.RegisterBy is not null || item.WithdrawBy is not null || Words.IsUniversity) left.Children.Add(Registration(item));
         if (item.Notes is { Length: > 0 } notes) left.Children.Add(Ui.Card(new StackPanel { Spacing = 8, Children = { Ui.Text(T("Notizen", "Notes"), "MatText.SectionTitle"), new SelectableTextBlock { Text = notes, TextWrapping = TextWrapping.Wrap } } }));
         var right = new StackPanel { Spacing = 16 };
@@ -233,7 +233,7 @@ internal sealed class ExamForm : WorkPage
         var subject = SubjectChoice(subjects, _item?.Subject, _item is null ? _subject : _item.Subject?.Id);
         var kind = new Choice<ExamKind>(T("Art", "Kind"), Enum.GetValues<ExamKind>().Select(one => (one, Words.Of(one))), _item?.Kind ?? ExamKind.Written);
         // The title the server makes when there is none.
-        string Made() => (subjects.Find(one => one.Id == subject.Chosen)?.Name ?? _item?.Subject?.Name) is { } name && subject.Chosen is not null ? $"{name}: {Words.Of(kind.Chosen)}" : "";
+        string Made() => subject.Chosen is null ? Words.Of(kind.Chosen) : $"{subjects.Find(one => one.Id == subject.Chosen)?.Name ?? _item?.Subject?.Name}: {Words.Of(kind.Chosen)}";
         var title = new TextBox { Text = _item is null || _item.Title == Made() ? "" : _item.Title, Watermark = Made(), MaxLength = 200 };
         subject.SelectionChanged += (_, _) => title.Watermark = Made();
         kind.SelectionChanged += (_, _) => title.Watermark = Made();

@@ -1,7 +1,11 @@
 using System.Net.Http;
+using System.Reflection;
 using System.Text.Json.Nodes;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
+using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
 using MatDesktop;
 using MatStudyDesktop.Controls;
@@ -176,10 +180,25 @@ public sealed class WorkTests : WindowTest
         photos.Add([new Picture("a.jpg", TestPictures.Make(1)), new Picture("b.jpg", TestPictures.Make(2))]);
         await Shot(window, "38-homework-photos");
         await PressAsync(window, "„b.jpg“ entfernen");
+        // Photos are dropped anywhere on the form, up to the limit; what is no photo is said.
+        void Drop(params (string Name, byte[] Data)[] files)
+        {
+            var data = new DataTransfer();
+            foreach (var (name, content) in files) data.Add(DataTransferItem.CreateFile(DroppedFile.Make(name, content)));
+            window.DragDrop(new Avalonia.Point(500, 600), RawDragEventType.DragEnter, data, DragDropEffects.Copy);
+            window.DragDrop(new Avalonia.Point(500, 600), RawDragEventType.Drop, data, DragDropEffects.Copy);
+        }
+        Drop(("brief.pdf", [1, 2, 3]));
+        await Says(window, "„brief.pdf“ ist kein Foto, das MatStudy lesen kann.");
+        Drop([.. Enumerable.Range(1, 5).Select(at => ($"{at}.jpg", TestPictures.Make(at, 300, 400)))]);
+        await Says(window, "Höchstens 5 Fotos.");
+        Assert.Equal(5, photos.Added.Count);
+        Assert.DoesNotContain("Foto wählen", Buttons(window));
+        await Shot(window, "38-homework-photos-full");
         await PressAsync(window, "Speichern");
         await Until(() => window.Current is HomeworkPage && Texts(window).Contains("Gedicht lernen"));
         var saved = place.Server.Rows("homework").Last();
-        Assert.Equal((true, 1, 1L), (saved.Flag("forLesson"), saved.Objects("photos").Count, saved["shared"]!.AsObject().Id("group")));
+        Assert.Equal((true, 5, 1L), (saved.Flag("forLesson"), saved.Objects("photos").Count, saved["shared"]!.AsObject().Id("group")));
         Assert.Contains("clientKey", place.Server.Asked.Last(one => one.Method == "POST").Body);
     }, before: server => server.Find("subjects", 2)!["group"] = 1);
 
@@ -236,6 +255,31 @@ public sealed class WorkTests : WindowTest
     });
 
     [Fact]
+    public Task Several_photos_are_looked_through_with_the_keys() => Work("de", async (place, window) =>
+    {
+        window.Open(Place.Homework, () => new HomeworkView(window, 5, () => window.Go(Place.Homework)));
+        await PressAsync(window, "Foto 2 öffnen");
+        await Says(window, "Foto 2 von 3");
+        void Key(PhysicalKey key) => window.KeyPressQwerty(key, RawInputModifiers.None);
+        await Until(() => window.FocusManager?.GetFocusedElement() is ContentControl { Content: PhotoView });
+        Key(PhysicalKey.ArrowRight);
+        Key(PhysicalKey.ArrowRight);
+        await Says(window, "Foto 1 von 3");
+        Key(PhysicalKey.Escape);
+        await Until(() => window.Current is HomeworkView && Buttons(window).Contains("Foto 3 öffnen"));
+        await Shot(window, "33-homework-view-photos");
+    }, before: server =>
+    {
+        var photos = server.Find("homework", 5)!["photos"]!.AsArray();
+        for (var at = 2; at <= 3; at++)
+        {
+            var photo = photos[0]!.DeepClone().AsObject();
+            photo["id"] = at;
+            photos.Add(photo);
+        }
+    });
+
+    [Fact]
     public Task What_somebody_else_shared_is_read_and_hidden_but_not_changed() => Work("de", async (place, window) =>
     {
         window.Open(Place.Homework, () => new HomeworkView(window, 8, () => window.Go(Place.Homework)));
@@ -279,6 +323,7 @@ public sealed class WorkTests : WindowTest
         await Says(window, "Unit 5", "S. 50");
         window.Open(Place.Homework, () => new HomeworkDayPage(window, new DateOnly(2027, 1, 16), () => { }));
         await Says(window, "An diesem Tag ist kein Unterricht");
+        Assert.DoesNotContain("Speichern", Buttons(window));
         await Shot(window, "37-homework-day-free");
 
         TextBox Box(string name) => Boxes(window).First(box => Name(box) == name);
@@ -427,5 +472,23 @@ public sealed class WorkTests : WindowTest
     {
         await Until(() => window.OwnedWindows.OfType<ConfirmDialog>().Any());
         await PressAsync(window.OwnedWindows.OfType<ConfirmDialog>().Single(), answer);
+    }
+
+    /// <summary>A file somebody drops on the window; Avalonia lets nobody else write one.</summary>
+    public class DroppedFile : DispatchProxy
+    {
+        private (string Name, byte[] Data) _file;
+
+        public static IStorageFile Make(string name, byte[] data)
+        {
+            var file = Create<IStorageFile, DroppedFile>();
+            ((DroppedFile)(object)file)._file = (name, data);
+            return file;
+        }
+
+        protected override object? Invoke(MethodInfo? method, object?[]? arguments) => method?.Name switch
+        {
+            "get_Name" => _file.Name, "get_Path" => new Uri("file:///C:/" + _file.Name), nameof(IStorageFile.OpenReadAsync) => Task.FromResult<Stream>(new MemoryStream(_file.Data)), _ => null
+        };
     }
 }

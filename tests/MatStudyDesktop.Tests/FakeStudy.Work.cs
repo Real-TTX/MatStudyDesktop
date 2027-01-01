@@ -147,7 +147,7 @@ internal sealed partial class FakeStudy
         var isSchool = Me.Text("kind") == "school";
         var subject = SubjectName(json.Id("subject"));
         var word = kind switch { "short" => isSchool ? "Test" : "Testat", "oral" => "Mündliche Prüfung", "presentation" => "Referat", "paper" => isSchool ? "Facharbeit" : "Hausarbeit", "other" => "Sonstiges", _ => isSchool ? "Klassenarbeit" : "Klausur" };
-        if ((json.Text("title") ?? (subject is JsonObject named ? $"{named.Text("name")}: {word}" : null)) is not { } title) return Invalid("title");
+        var title = json.Text("title") ?? (subject is JsonObject named ? $"{named.Text("name")}: {word}" : word);
         if (json.Day("date") is null) return Invalid("date");
         if (json.Time("end") < json.Time("start")) return Invalid("end", "Das Ende liegt vor dem Beginn.");
         if (ProblemOfGroup(json, old) is { } problem) return problem;

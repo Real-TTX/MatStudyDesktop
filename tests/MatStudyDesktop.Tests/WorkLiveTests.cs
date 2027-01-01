@@ -114,9 +114,9 @@ public sealed class WorkLiveTests : LiveTest
             Assert.Contains(await study.AskAsync(study.Exams(day, day)), item => item.Id == made.Id);
             Assert.Equal("Live", (await study.AskAsync(study.Exam(made.Id))).Title);
 
-            async Task<string?> RefusedAsync(ExamInput input) => (await Assert.ThrowsAsync<StudyException>(() => study.SaveExamAsync(null, input))).Field?.ToLowerInvariant();
+            async Task<string?> RefusedAsync(ExamInput input) => (await Assert.ThrowsAsync<StudyException>(() => study.SaveExamAsync(made.Id, input))).Field?.ToLowerInvariant();
             var wrong = new ExamInput("Live", subject, ExamKind.Written, day, null, null, null, [], null, null, null, null, null);
-            Assert.Equal("title", await RefusedAsync(wrong with { Title = null, Subject = null }));
+            Assert.Equal("title", await RefusedAsync(wrong with { Title = new string('x', 201) }));
             Assert.Equal("end", await RefusedAsync(wrong with { Start = new TimeOnly(10, 0), End = new TimeOnly(9, 0) }));
             Assert.Equal("registerby", await RefusedAsync(wrong with { RegisterBy = day.AddDays(1) }));
             Assert.Equal("withdrawby", await RefusedAsync(wrong with { WithdrawBy = day.AddDays(1) }));

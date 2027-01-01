@@ -132,7 +132,7 @@ internal sealed class HomeworkView : WorkPage
             words.Children.Insert(0, (item.Done ? new MatStatePill(T("Erledigt", "Done"), "check", MatTone.Success) : isLate ? new MatStatePill(T("Überfällig", "Overdue"), "alert", MatTone.Danger) : new MatStatePill(Words.Day(item.Due!.Value), "clock", MatTone.Warning)).AtLeft());
         var left = new StackPanel { Spacing = 16, Children = { Ui.Card(words) } };
         if (item.Photos.Count > 0) left.Children.Add(Pictures(item));
-        Frame.Body = Wide(new SideBySide(left, Ui.Card(new MatFacts { LabelWidth = 110, Facts = [.. facts.OfType<MatFact>()] }), share: 0.6, gap: 16));
+        Frame.Body = Wide(new SideBySide(left, Facts(facts), share: 0.6, gap: 16));
 
         List<Button> more = item.CanEdit ? [Ui.Button("edit", T("Bearbeiten", "Edit"), () => Window.Open(Place.Homework, () => new HomeworkForm(Window, item, Here)))] : [];
         more.AddRange(ShareButtons(item.Shared, item.CanEdit, () => Study.UnshareHomeworkAsync(_id, Left), () => Study.HideHomeworkAsync(_id, Left), _back));
@@ -225,6 +225,7 @@ internal sealed class HomeworkDayPage : WorkPage
     private readonly ToggleSwitch _share = new() { IsChecked = true };
     /// <summary>What is typed stays when somebody looks at another day.</summary>
     private readonly Dictionary<long, TextBox> _texts = [];
+    private readonly Button _save;
     private DateOnly _day;
     private IReadOnlyList<Subject> _given = [];
 
@@ -234,7 +235,8 @@ internal sealed class HomeworkDayPage : WorkPage
         _date.Chosen += value => Go((value ?? Words.Today).DayNumber - _day.DayNumber);
         var tools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { Ui.Icon("chevron-left", T("Tag davor", "Day before"), () => Go(-1)), _date, Ui.Icon("chevron-right", T("Tag danach", "Day after"), () => Go(1)), Ui.Button("calendar-today", T("Heute", "Today"), () => Go(Words.Today.DayNumber - _day.DayNumber)) } };
         Frame.SetToolbar(tools);
-        Frame.SetFooter(MatPage.FormActions(Save(SaveAsync, back), Back(back)));
+        _save = Save(SaveAsync, back);
+        Frame.SetFooter(MatPage.FormActions(_save, Back(back)));
         Mark();
     }
 
@@ -271,6 +273,7 @@ internal sealed class HomeworkDayPage : WorkPage
         // The same fields stay as they are, also the cursor in one of them.
         if (Frame.Body is ScrollViewer && given.SequenceEqual(_given)) return;
         _given = given;
+        _save.IsVisible = given.Count > 0;
         if (given.Count == 0)
         {
             Frame.Body = new MatEmptyState("sun", Words.Pick(T("An diesem Tag ist kein Unterricht", "No lessons on this day"), T("An diesem Tag ist keine Veranstaltung", "No classes on this day")), today.Free ?? "");

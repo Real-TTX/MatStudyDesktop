@@ -4,6 +4,9 @@ using Avalonia.Headless;
 using Avalonia.VisualTree;
 using MatStudyDesktop.Core.Business;
 
+// There is one Avalonia, one language and one day in a process.
+[assembly: CollectionBehavior(DisableTestParallelization = true)]
+
 namespace MatStudyDesktop.Tests;
 
 /// <summary>The whole way through the window without a screen. MATSTUDY_SHOTS = a folder for pictures of every page, MATSTUDY_SHOTS_THEME = dark.</summary>

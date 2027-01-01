@@ -63,6 +63,14 @@ internal abstract class WorkPage(MainWindow window, string title) : Page(window,
         return choice;
     }
 
+    /// <summary>A card with the facts there are; they have room above and below of their own.</summary>
+    protected static Border Facts(IEnumerable<MatFact?> facts)
+    {
+        var card = Ui.Card(new MatFacts { LabelWidth = 110, Facts = [.. facts.OfType<MatFact>()] });
+        card.Padding = new Thickness(18, 4);
+        return card;
+    }
+
     protected static MatFact? SharedFact(SharedBy? shared) => shared is null ? null : new MatFact(T("Geteilt", "Shared"), shared.IsMe ? F("mit {0}", "with {0}", shared.GroupName) : F("von {0} ({1})", "by {0} ({1})", shared.Name, shared.GroupName));
 
     /// <summary>"Remove from the group" and "Hide", each only where the server allows it.</summary>
