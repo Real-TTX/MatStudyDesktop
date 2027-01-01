@@ -424,27 +424,7 @@ public sealed class WorkTests : WindowTest
 
     // ---------------------------------------------------------------------------------------- what the tests use
 
-    /// <summary>With what the pages ask of the other areas.</summary>
-    private static Task Work(string language, Func<TestPlace, MainWindow, Task> walk, bool isStudent = false, Action<FakeStudy>? before = null) => Run(language, (place, _, window) => walk(place, window), isStudent, server =>
-    {
-        server.On("GET", "subjects", _ => FakeStudy.Json(server.Rows("subjects").Where(row => row.Id("term") == server.TermId)));
-        server.On("GET", "timetable", call => FakeStudy.Json(Enumerable.Range(0, call.Day("to")!.Value.DayNumber - call.Day("from")!.Value.DayNumber + 1).Select(step => DayOf(server, call.Day("from")!.Value.AddDays(step)))));
-        server.On("GET", "decks", _ => FakeStudy.Json(server.Rows("decks")));
-        server.On("GET", "grades/subject/*", call => FakeStudy.Json(new JsonObject
-        {
-            ["summary"] = new JsonObject { ["subject"] = server.SubjectName(call.Id(2)), ["count"] = 1 }, ["categories"] = new JsonArray(), ["grades"] = new JsonArray([.. server.Rows("grades").Where(grade => grade.Id("subject") == call.Id(2)).Select(grade => grade.DeepClone())])
-        }));
-        before?.Invoke(server);
-    });
-
-    private static JsonObject DayOf(FakeStudy server, DateOnly day) => new()
-    {
-        ["date"] = FakeStudy.Text(day), ["free"] = null, ["week"] = null,
-        ["lessons"] = new JsonArray([.. server.LessonsOn(day).Select(lesson => lesson.Fields("start", "end", "kind").With(new JsonObject
-        {
-            ["lesson"] = lesson.Id("id"), ["subject"] = server.SubjectName(lesson.Id("subject")), ["date"] = FakeStudy.Text(day), ["plannedDate"] = FakeStudy.Text(day), ["state"] = "normal"
-        }))])
-    };
+    private static Task Work(string language, Func<TestPlace, MainWindow, Task> walk, bool isStudent = false, Action<FakeStudy>? before = null) => Run(language, (place, _, window) => walk(place, window), isStudent, before);
 
     private static void Narrow(Window window) => (window.Width, window.Height) = (window.MinWidth, window.MinHeight);
     private static List<string?> Buttons(Window window) => [.. window.GetVisualDescendants().OfType<Button>().Where(button => button.IsEffectivelyVisible).Select(Name)];

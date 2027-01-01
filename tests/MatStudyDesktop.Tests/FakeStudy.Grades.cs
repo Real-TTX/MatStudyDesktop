@@ -103,7 +103,7 @@ internal sealed partial class FakeStudy
     private static bool Reaches(decimal average, decimal target, JsonObject term) => FinalOf(target, term) != target ? average <= target : average < target + (IsUni(term) ? 0.1m : 0.5m);
 
     /// <summary>Open, passed or failed: every part needs one attempt that passed.</summary>
-    private string StateOf(JsonObject subject)
+    private string PassedOf(JsonObject subject)
     {
         var parts = GradesOf(subject).Where(grade => grade.Flag("counts")).GroupBy(grade => grade.Id("category") ?? 0).ToDictionary(part => part.Key, part => part.Any(IsPassed));
         return parts.ContainsValue(false) ? "failed" : parts.Count > 0 && subject.Objects("categories").All(category => parts.ContainsKey(category.Id("id")!.Value)) ? "passed" : "open";
@@ -113,7 +113,7 @@ internal sealed partial class FakeStudy
     {
         var (term, grades) = (TermOf(subject), GradesOf(subject));
         var average = AverageOf(subject, grades, term);
-        var state = IsUniversity ? StateOf(subject) : null;
+        var state = IsUniversity ? PassedOf(subject) : null;
         var target = subject.Text("target") is { } text ? NumberOf(text, term) : null;
         return new JsonObject
         {
@@ -128,7 +128,7 @@ internal sealed partial class FakeStudy
     {
         var term = TermOf(subject);
         if (!subject.Flag("counts") || AverageOf(subject, GradesOf(subject), term) is not { } average) return null;
-        return !IsUniversity ? (subject.Number("factor") ?? 1, FinalOf(average, term)) : StateOf(subject) == "passed" ? ((subject.Number("credits") ?? 0) * (subject.Number("factor") ?? 1), FinalOf(average, term)) : null;
+        return !IsUniversity ? (subject.Number("factor") ?? 1, FinalOf(average, term)) : PassedOf(subject) == "passed" ? ((subject.Number("credits") ?? 0) * (subject.Number("factor") ?? 1), FinalOf(average, term)) : null;
     }
 
     private HttpResponseMessage SaveGrade(JsonObject json, JsonObject? old)
@@ -165,7 +165,7 @@ internal sealed partial class FakeStudy
     {
         if (!IsUniversity || Degree is not { } degree || (Find("terms", Me.Id("running")) ?? Rows("terms").Find(row => row.Day("start") > Today) ?? Rows("terms").LastOrDefault()) is not { } term) return Missing;
         var modules = Rows("subjects");
-        var passed = modules.Where(module => StateOf(module) == "passed").ToList();
+        var passed = modules.Where(module => PassedOf(module) == "passed").ToList();
         var parts = passed.Select(PartOf).ToList();
         var earned = passed.Sum(module => module.Number("credits") ?? 0);
         var decimals = degree.Int("decimals");

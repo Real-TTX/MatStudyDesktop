@@ -33,13 +33,13 @@ internal sealed partial class FakeStudy
             if (entries.Count == 0) return Invalid("entries");
             return Json(new JsonArray([.. entries.Select(entry =>
             {
-                var due = LessonAfter(entry.Id("subject") ?? 0, day);
+                var due = NextLesson(entry.Id("subject") ?? 0, day);
                 return Added("homework", HomeworkOf(entry.Text("text")!, entry.Id("subject"), day, due, due is not null, entry.Id("group"))).DeepClone();
             })]), HttpStatusCode.Created);
         });
         On("POST", "homework/move", call =>
         {
-            if (call.Json.Id("subject") is not { } subject || call.Json.Day("date") is not { } date || LessonAfter(subject, date) is not { } next) return Invalid("date", "Es folgt keine Stunde mehr.");
+            if (call.Json.Id("subject") is not { } subject || call.Json.Day("date") is not { } date || NextLesson(subject, date) is not { } next) return Invalid("date", "Es folgt keine Stunde mehr.");
             var moved = OfSubject("homework", subject).Where(row => row.Day("due") == date && row.Text("dueTime") is null && !row.Flag("done") && row.Flag("canEdit")).ToList();
             foreach (var row in moved) row["due"] = Text(next);
             return Json(new JsonObject { ["moved"] = moved.Count });
@@ -114,9 +114,9 @@ internal sealed partial class FakeStudy
         {
             if (subject is not { } id) return Invalid("subject", "Bitte wähle etwas aus der Liste.");
             var isSame = old is not null && old.Flag("forLesson") && (old["subject"] as JsonObject)?.Id("id") == id;
-            due = isSame ? old!.Day("due") : LessonAfter(id, given);
+            due = isSame ? old!.Day("due") : NextLesson(id, given);
             // Changed later: the next one from today.
-            if (!isSame && old is not null && due < Today) due = LessonAfter(id, Today);
+            if (!isSame && old is not null && due < Today) due = NextLesson(id, Today);
             if (due is null) return Invalid("due", "Es folgt keine Stunde mehr.");
         }
         var removed = (json["removePhotos"] as JsonArray ?? []).Select(photo => long.Parse(photo!.ToString())).ToList();
@@ -157,23 +157,5 @@ internal sealed partial class FakeStudy
         (now["id"], now["registered"], now["canEdit"], now["subject"]) = (old?.Id("id") ?? New(), old?.Flag("registered") ?? false, true, subject);
         (now["title"], now["kind"], now["topics"], now["shared"]) = (title, kind, new JsonArray([.. topics]), Shared(json.Id("group")));
         return old is null ? Json(Added("exams", now), HttpStatusCode.Created) : Json(old.With(now));
-    }
-
-    /// <summary>The first day after one on which a subject has a lesson that takes place; single days that are different count only when the lesson is cancelled or moved.</summary>
-    private DateOnly? LessonAfter(long subject, DateOnly after) => Enumerable.Range(1, 200).Select(step => after.AddDays(step)).Where(day => LessonsOn(day).Any(lesson => lesson.Id("subject") == subject)).Select(day => (DateOnly?)day).FirstOrDefault();
-
-    /// <summary>The lessons of a day that take place, from the tables.</summary>
-    internal IEnumerable<JsonObject> LessonsOn(DateOnly day)
-    {
-        if (Rows("free").Any(free => free.Day("start") <= day && day <= free.Day("end"))) return [];
-        bool Runs(JsonObject lesson)
-        {
-            if (lesson.Int("weekday") != ((int)day.DayOfWeek + 6) % 7 + 1 || Find("terms", lesson.Id("term")) is not { } term) return false;
-            if (day < (term.Day("lecturesFrom") ?? term.Day("start")) || day > (term.Day("lecturesTo") ?? term.Day("end"))) return false;
-            if (Rows("changes").Any(change => change.Id("lesson") == lesson.Id("id") && change.Day("date") == day && change.Text("kind") is "cancelled" or "moved")) return false;
-            var weeks = (lesson["weeks"] as JsonArray ?? []).Select(week => week!.GetValue<int>()).ToList();
-            return weeks.Count == 0 || term.Int("weeks") is not { } length || weeks.Contains(((day.DayNumber - term.Day("weekMonday")!.Value.DayNumber) / 7 + term.Int("thisWeek")!.Value - 1) % length + 1);
-        }
-        return Rows("lessons").Where(Runs).OrderBy(lesson => lesson.Text("start"), StringComparer.Ordinal);
     }
 }

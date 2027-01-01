@@ -13,9 +13,6 @@ namespace MatStudyDesktop.Tests;
 /// <summary>The first start, terms, subjects and days off in the window.</summary>
 public sealed class SetupTests : WindowTest
 {
-    /// <summary>What a form of this area asks of another one.</summary>
-    private static void Others(FakeStudy server) => server.On("GET", "lessons", _ => FakeStudy.Json(server.Rows("lessons").Where(row => row.Id("term") == server.TermId)));
-
     private static MatFormField Field(Window window, string label) => window.GetVisualDescendants().OfType<MatFormField>().First(field => field.IsEffectivelyVisible && field.Label == label);
     private static TextBox Box(Window window, string label) => (TextBox)Field(window, label).Content!;
     private static Task HasAsync(Window window, string label) => Until(() => window.GetVisualDescendants().OfType<MatFormField>().Any(field => field.Label == label), () => "no field " + label);
@@ -72,7 +69,7 @@ public sealed class SetupTests : WindowTest
         await WalkAsync(window, "50");
         (window.Width, window.Height) = (window.MinWidth, window.MinHeight);
         await WalkAsync(window, "51-narrow");
-    }, before: Others);
+    });
 
     [Theory]
     [InlineData("de"), InlineData("en")]
@@ -81,7 +78,7 @@ public sealed class SetupTests : WindowTest
         await WalkAsync(window, "52-uni");
         (window.Width, window.Height) = (window.MinWidth, window.MinHeight);
         await WalkAsync(window, "53-uni-narrow");
-    }, isStudent: true, before: Others);
+    }, isStudent: true);
 
     [Theory]
     [InlineData("de"), InlineData("en")]
@@ -195,7 +192,7 @@ public sealed class SetupTests : WindowTest
         window.Open(Place.Subjects, () => new TermForm(window, app.Study.Term, () => window.Go(Place.Subjects)));
         await PressAsync(window, "Speichern");
         Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => Name(button) == "Halbjahr löschen");
-    }, before: Others);
+    });
 
     [Fact]
     public Task The_weeks_of_a_term_are_changed_after_a_question() => Run("de", async (place, app, window) =>
@@ -221,7 +218,7 @@ public sealed class SetupTests : WindowTest
         await Until(() => window.Current is SubjectsPage);
         Assert.Equal(1, place.Server.Rows("terms")[0].Int("weeks"));
         Assert.Null(app.Study.Term!.ThisWeek);
-    }, before: Others);
+    });
 
     [Fact]
     public Task A_new_term_is_refused_at_its_field_and_then_made() => Run("de", async (place, app, window) =>
@@ -240,7 +237,7 @@ public sealed class SetupTests : WindowTest
         await Until(() => window.Current is TermsPage);
         await Says(window, "2. Halbjahr 2026/27");
         Assert.Contains(place.Server.Asked, call => call is { Method: "POST", Path: "terms" } && call.Body.Contains("\"copyFrom\":1", StringComparison.Ordinal));
-    }, before: Others);
+    });
 
     [Fact]
     public Task School_becomes_university() => Run("de", async (place, app, window) =>

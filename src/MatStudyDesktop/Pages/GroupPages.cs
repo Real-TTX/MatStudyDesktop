@@ -292,7 +292,7 @@ internal sealed class JoinPage : Page
 /// <summary>The week of somebody of a group.</summary>
 internal sealed class MemberTimetablePage : Page
 {
-    private readonly ScrollViewer _scroll = new() { HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+    private readonly ContentControl _week = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
     private readonly Group _group;
     private readonly Member _member;
     private DateOnly _monday = ThisWeek;
@@ -305,7 +305,7 @@ internal sealed class MemberTimetablePage : Page
             Orientation = Orientation.Horizontal, Spacing = 6,
             Children = { Ui.Icon("chevron-left", T("Vorherige Woche", "Previous week"), () => Turn(_monday.AddDays(-7))), Ui.Button("calendar-today", T("Heute", "Today"), () => Turn(ThisWeek)), Ui.Icon("chevron-right", T("Nächste Woche", "Next week"), () => Turn(_monday.AddDays(7))) }
         });
-        Frame.Body = _scroll;
+        Frame.Body = _week;
         Frame.SetFooter(new MatActionBar { Children = { Back(back) } });
     }
 
@@ -329,31 +329,9 @@ internal sealed class MemberTimetablePage : Page
     {
         if (days.TrueForAll(day => day.Lessons.Count == 0 && day.Free is null))
         {
-            _scroll.Content = new MatEmptyState("grid", T("Keine Stunden in dieser Woche", "No lessons in this week"), F("{0} hat in dieser Woche nichts eingetragen.", "{0} has nothing in this week.", _member.Name));
+            _week.Content = new MatEmptyState("grid", T("Keine Stunden in dieser Woche", "No lessons in this week"), F("{0} hat in dieser Woche nichts eingetragen.", "{0} has nothing in this week.", _member.Name));
             return;
         }
-        var week = new CardGrid(150, 12, allowed: [7, 6, 5, 3, 2, 1]) { Margin = new Thickness(0, 0, 16, 8) };
-        week.Children.AddRange(days.Where(day => day.Lessons.Count > 0 || day.Date.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday)).Select(Day));
-        _scroll.Content = week;
-    }
-
-    private static StackPanel Day(PlanDay day)
-    {
-        var name = Ui.Text(Words.ShortDay(day.Date), wraps: false).Use(TextBlock.ForegroundProperty, day.Date == Words.Today ? "Mat.AccentText" : "Mat.Text");
-        (name.FontWeight, name.Margin) = (FontWeight.SemiBold, new Thickness(4, 0, 0, 4));
-        var column = new StackPanel { Spacing = 6, Children = { name } };
-        if (day.Free is { } free) column.Children.Add(Ui.Row(Ui.Glyph("sun", "Mat.AccentText", 18), free, ""));
-        column.Children.AddRange(day.Lessons.Select(Lesson));
-        return column;
-    }
-
-    private static Border Lesson(Slot slot)
-    {
-        var name = Ui.Text(slot.Subject.Name, wraps: false).Use(TextBlock.ForegroundProperty, slot.TakesPlace ? "Mat.Text" : "Mat.TextFaint");
-        name.FontWeight = FontWeight.SemiBold;
-        if (!slot.TakesPlace) name.TextDecorations = TextDecorations.Strikethrough;
-        var words = new StackPanel { Margin = new Thickness(10, 7), Spacing = 1, Children = { name, Ui.Text(Words.Times(slot.Start, slot.End), "MatText.Muted", wraps: false) } };
-        if (slot.Room is { Length: > 0 } room) words.Children.Add(Ui.Text(room, "MatText.Muted", wraps: false));
-        return new Border { CornerRadius = new CornerRadius(8), ClipToBounds = true, Background = Ui.Colour(slot.Subject.Color, 0.18), Child = new Grid { ColumnDefinitions = new ColumnDefinitions("4,*"), Children = { new Border { Background = Ui.Colour(slot.Subject.Color) }, words.Cell(0, 1) } } };
+        _week.Content = new WeekGrid(days, [], null, null);
     }
 }

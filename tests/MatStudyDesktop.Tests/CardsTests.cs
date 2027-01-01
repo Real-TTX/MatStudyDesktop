@@ -15,13 +15,6 @@ public sealed class CardsTests : WindowTest
 {
     private const string Anna = "Englisch Unit 4";
 
-    /// <summary>What the forms need of the other areas.</summary>
-    private static void Others(FakeStudy server)
-    {
-        server.On("GET", "subjects", _ => FakeStudy.Json(server.Rows("subjects")));
-        server.On("GET", "exams", _ => FakeStudy.Json(server.Rows("exams").Where(exam => exam.Day("date") >= FakeStudy.Today).OrderBy(exam => exam.Day("date"))));
-    }
-
     private static Deck DeckOf(MatStudyApp app, long id) => app.Study.Kept(app.Study.Decks())!.First(deck => deck.Id == id);
     private static void Small(MainWindow window) => (window.Width, window.Height) = (window.MinWidth, window.MinHeight);
     private static void Press(MainWindow window, Key key, RawInputModifiers modifiers = RawInputModifiers.None) => window.KeyPress(key, modifiers, PhysicalKey.None, null);
@@ -67,7 +60,7 @@ public sealed class CardsTests : WindowTest
             Press(window, Key.Space);
             await Shot(window, "60-narrow-learn-open");
         }
-    }, before: Others);
+    });
 
     // ---------------------------------------------------------------------------------------- learning
 
@@ -207,7 +200,7 @@ public sealed class CardsTests : WindowTest
         await PressAsync(window.OwnedWindows[0], "Löschen");
         await Until(() => window.Current is DecksPage);
         Assert.DoesNotContain(made, place.Server.Rows("decks"));
-    }, before: Others);
+    });
 
     /// <summary>The subject of another term and an exam that is over are in no list of the form, and saving does not take them away.</summary>
     [Fact]
@@ -255,7 +248,7 @@ public sealed class CardsTests : WindowTest
         await Until(() => window.Current is DecksPage);
         Assert.Null(place.Server.Find("decks", 3));
         Assert.Equal(["decks/3/learn", "decks/3/learn", "decks/3/learn", "decks/3/keep", "decks/3/unshare"], Changes(place).Select(one => one.Path));
-    }, before: Others);
+    });
 
     // ---------------------------------------------------------------------------------------- cards
 
@@ -355,7 +348,7 @@ public sealed class CardsTests : WindowTest
         await Shot(window, "72-no-decks");
         await PressAsync(window, T("Neuer Stapel", "New deck"));
         await Until(() => window.Current is DeckForm);
-    }, before: server => { server.Empty(); Others(server); });
+    }, before: server => { server.Empty(); });
 
     [Fact]
     public Task Lena_learns_for_an_exam() => Run("de", async (_, app, window) =>
@@ -368,5 +361,5 @@ public sealed class CardsTests : WindowTest
         await PressAsync(window, "Bearbeiten");
         await Says(window, "Modul", "Für die Prüfung");
         await Shot(window, "74-edit-deck-of-lena");
-    }, isStudent: true, before: Others);
+    }, isStudent: true);
 }

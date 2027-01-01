@@ -14,20 +14,6 @@ namespace MatStudyDesktop.Tests;
 /// <summary>The week, a lesson of the plan, one day that is different, an extra lesson, the times.</summary>
 public sealed class TimetableTests : WindowTest
 {
-    /// <summary>The little these pages want from other areas.</summary>
-    private static void Others(FakeStudy server)
-    {
-        server.On("GET", "subjects", _ => FakeStudy.Json(server.Rows("subjects").Where(row => row.Id("term") == server.TermId)));
-        server.On("GET", "homework", call => FakeStudy.Json(server.Rows("homework").Where(row => row.Day("due") >= call.Day("from") && row.Day("due") <= call.Day("to"))));
-        server.On("POST", "homework/move", call =>
-        {
-            var rows = server.Rows("homework").Where(row => (row["subject"] as JsonObject)?.Id("id") == call.Json.Id("subject") && row.Day("due") == call.Json.Day("date") && !row.Flag("done")).ToList();
-            foreach (var row in rows) row["due"] = FakeStudy.Text(server.NextLesson(call.Json.Id("subject")!.Value, call.Json.Day("date")!.Value)!.Value);
-            return FakeStudy.Json(new JsonObject { ["moved"] = rows.Count });
-        });
-    }
-
-    private static Action<FakeStudy> With(Action<FakeStudy> more) => server => { Others(server); more(server); };
     private static void Resize(Window window, double width, double height) => (window.Width, window.Height) = (width, height);
 
     private static async Task<WeekGrid> WeekAsync(MainWindow window)
@@ -97,7 +83,7 @@ public sealed class TimetableTests : WindowTest
                 await Shot(window, name + size);
             }
         }
-    }, before: Others);
+    });
 
     [Fact]
     public Task The_week_says_what_is_different_and_fits_the_window() => Run("de", async (place, _, window) =>
@@ -120,7 +106,7 @@ public sealed class TimetableTests : WindowTest
         await Shot(window, "20-day-off");
         // Nothing can be entered on a day off.
         Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => Name(button)?.StartsWith("Stunde eintragen, Freitag", StringComparison.Ordinal) == true);
-    }, before: Others);
+    });
 
     [Fact]
     public Task Holidays_are_one_field_and_lessons_at_the_same_time_share_their_day() => Run("de", async (place, _, window) =>
@@ -145,7 +131,7 @@ public sealed class TimetableTests : WindowTest
         await Shot(window, "22-side-by-side");
         Resize(window, window.MinWidth, window.MinHeight);
         await Shot(window, "22-side-by-side-narrow");
-    }, before: Others);
+    });
 
     [Fact]
     public Task Without_times_the_week_has_hours_and_a_group_only_looks() => Run("de", async (place, app, window) =>
@@ -160,7 +146,7 @@ public sealed class TimetableTests : WindowTest
         await Shot(other, "24-member");
         Assert.DoesNotContain(other.GetVisualDescendants().OfType<Button>(), button => button.IsEffectivelyVisible && Name(button) is { Length: > 0 });
         other.Close();
-    }, before: With(server => server.Tables["periods"] = []));
+    }, before: server => server.Tables["periods"] = []);
 
     [Fact]
     public Task A_lesson_is_cancelled_its_homework_goes_along_and_it_takes_place_again() => Run("de", async (place, _, window) =>
@@ -179,7 +165,7 @@ public sealed class TimetableTests : WindowTest
         await Shot(window, "31-slot-cancelled");
         await PressAsync(window, "Wieder wie geplant");
         await Until(() => window.Current is TimetablePage { Grid: { } grid } && grid.Said.Count(words => words.Contains("Entfällt", StringComparison.Ordinal)) == 1);
-    }, before: Others);
+    });
 
     [Fact]
     public Task The_homework_stays_when_the_person_says_so() => Run("de", async (place, _, window) =>
@@ -189,7 +175,7 @@ public sealed class TimetableTests : WindowTest
         await AnswerAsync(window, "So lassen");
         await Until(() => window.Current is TimetablePage);
         Assert.DoesNotContain(place.Server.Asked, one => one.Path == "homework/move");
-    }, before: Others);
+    });
 
     [Fact]
     public Task A_lesson_is_different_or_moves_to_another_time() => Run("de", async (place, _, window) =>
@@ -226,7 +212,7 @@ public sealed class TimetableTests : WindowTest
         Assert.Equal(("moved", "2027-01-13", "16:10", "16:55"), (sent.Text("kind"), sent.Text("newDate"), sent.Text("start"), sent.Text("end")));
         await Says(window, "16:10");
         await Shot(window, "33-moved");
-    }, before: Others);
+    });
 
     [Fact]
     public Task A_timetable_is_typed_in_one_go() => Run("de", async (place, _, window) =>
@@ -274,11 +260,11 @@ public sealed class TimetableTests : WindowTest
         await Until(() => window.Current is TimetablePage { Grid: { } grid } && grid.Said.Count() == 2);
         var sent = JsonNode.Parse(Sent(place, "POST", "lessons")!)!.AsObject();
         Assert.Equal((4, "08:50", "10:40", "[2]"), (sent.Int("weekday"), sent.Text("start"), sent.Text("end"), sent["weeks"]!.ToJsonString()));
-    }, before: With(server =>
+    }, before: server =>
     {
         server.Empty();
         server.Tables["periods"] = [];
-    }));
+    });
 
     [Fact]
     public Task An_empty_place_takes_a_lesson_and_the_last_period_of_the_week_ends_it() => Run("de", async (place, _, window) =>
@@ -293,7 +279,7 @@ public sealed class TimetableTests : WindowTest
         await PressAsync(window, "Speichern und weiter");
         await Until(() => window.Current is TimetablePage);
         Assert.Contains(place.Server.Rows("lessons"), row => row.Id("subject") == 9 && row.Int("weekday") == 5 && row.Text("start") == "14:50");
-    }, before: Others);
+    });
 
     [Fact]
     public Task A_double_click_on_an_empty_place_adds_a_lesson_there() => Run("de", async (_, _, window) =>
@@ -315,7 +301,7 @@ public sealed class TimetableTests : WindowTest
         await Until(() => window.Current is LessonPage && window.GetVisualDescendants().OfType<ComboBox>().Any(box => box.IsEffectivelyVisible));
         Assert.Equal("Mittwoch", Box(window, "Wochentag").SelectedItem);
         Assert.StartsWith("7. Stunde", (string)Box(window, "Stunde").SelectedItem!);
-    }, before: Others);
+    });
 
     [Fact]
     public Task A_lesson_of_the_plan_changes_from_a_day_on_and_goes() => Run("de", async (place, _, window) =>
@@ -342,7 +328,7 @@ public sealed class TimetableTests : WindowTest
         await AnswerAsync(window, "Löschen");
         await Until(() => window.Current is TimetablePage);
         Assert.Contains(place.Server.Asked, one => one.Method == "DELETE" && one.Path.StartsWith("lessons/", StringComparison.Ordinal) && !one.Path.Contains("fromDay", StringComparison.Ordinal));
-    }, before: Others);
+    });
 
     [Fact]
     public Task An_extra_lesson_comes_changes_and_goes() => Run("de", async (place, _, window) =>
@@ -370,7 +356,7 @@ public sealed class TimetableTests : WindowTest
         await AnswerAsync(window, "Löschen");
         await Until(() => window.Current is TimetablePage);
         Assert.DoesNotContain(place.Server.PlanOf(FakeStudy.Today).Objects("lessons"), slot => slot.Text("state") == "extra");
-    }, before: Others);
+    });
 
     [Fact]
     public Task A_university_has_its_words_kinds_and_days_of_lectures() => Run("de", async (place, _, window) =>
@@ -394,7 +380,7 @@ public sealed class TimetableTests : WindowTest
         Resize(window, 1280, 820);
         await Shot(window, "63-lena-outside");
         Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), button => Name(button)?.StartsWith("Veranstaltung eintragen,", StringComparison.Ordinal) == true);
-    }, isStudent: true, before: Others);
+    }, isStudent: true);
 
     [Fact]
     public Task The_menu_leads_to_the_rest_and_to_the_import_in_the_browser() => Run("de", async (_, _, window) =>
@@ -412,7 +398,7 @@ public sealed class TimetableTests : WindowTest
         Assert.Equal(FakeStudy.Address + "/Import", opened);
         entries[1].RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
         Assert.IsType<PeriodsPage>(window.Current);
-    }, before: Others);
+    });
 
     [Fact]
     public Task A_week_that_cannot_be_loaded_says_so() => Run("de", async (place, _, window) =>
@@ -425,7 +411,7 @@ public sealed class TimetableTests : WindowTest
         place.Server.IsAway = false;
         await PressAsync(window, "Noch einmal");
         await Until(() => window.Current is TimetablePage { Grid: not null });
-    }, before: Others);
+    });
 
     [Fact]
     public Task On_a_weekend_the_next_lessons_are_shown() => Run("de", async (_, _, window) =>
@@ -435,5 +421,5 @@ public sealed class TimetableTests : WindowTest
         await WeekAsync(window);
         await Until(() => Texts(window).Any(text => text?.StartsWith("25.", StringComparison.Ordinal) == true));
         Assert.Equal(new DateOnly(2027, 1, 25), window.Memory.TimetableDay);
-    }, before: Others);
+    });
 }

@@ -12,7 +12,6 @@ public sealed class ReminderTests : IDisposable
     private async Task Run(Func<MatStudyApp, Reminders, Task> work, Action<FakeStudy>? before = null)
     {
         Core.Infrastructure.CoreLanguage.Culture = new System.Globalization.CultureInfo("de-DE");
-        DayTests.Others(_place.Server);
         before?.Invoke(_place.Server);
         using var app = await _place.ConnectAsync();
         await work(app, new Reminders(app));

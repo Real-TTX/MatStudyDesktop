@@ -11,9 +11,6 @@ namespace MatStudyDesktop.Tests;
 /// <summary>Grades, averages and the degree in the window.</summary>
 public sealed class GradesTests : WindowTest
 {
-    /// <summary>What the form of a grade asks of another area.</summary>
-    private static void Others(FakeStudy server) => server.On("GET", "exams", call => FakeStudy.Json(server.Rows("exams").Where(row => row.Day("date") >= call.Day("from") && row.Day("date") <= call.Day("to"))));
-
     private static MatFormField Field(Window window, string label) => window.GetVisualDescendants().OfType<MatFormField>().First(field => field.IsEffectivelyVisible && field.Label == label);
     private static TextBox Box(Window window, string label) => (TextBox)Field(window, label).Content!;
     private static Task HasAsync(Window window, string label) => Until(() => window.GetVisualDescendants().OfType<MatFormField>().Any(field => field.Label == label), () => "no field " + label);
@@ -71,7 +68,7 @@ public sealed class GradesTests : WindowTest
         await WalkAsync(window, place.Server, "60", false);
         (window.Width, window.Height) = (window.MinWidth, window.MinHeight);
         await WalkAsync(window, place.Server, "61-narrow", false);
-    }, before: Others);
+    });
 
     [Theory]
     [InlineData("de"), InlineData("en")]
@@ -80,7 +77,7 @@ public sealed class GradesTests : WindowTest
         await WalkAsync(window, place.Server, "62-uni", true);
         (window.Width, window.Height) = (window.MinWidth, window.MinHeight);
         await WalkAsync(window, place.Server, "63-uni-narrow", true);
-    }, isStudent: true, before: Others);
+    }, isStudent: true);
 
     [Fact]
     public Task Averages_are_shown_as_the_server_writes_them() => Run("de", async (place, app, window) =>
@@ -132,7 +129,7 @@ public sealed class GradesTests : WindowTest
         await Until(() => window.Current is SubjectGradesPage);
         await Until(() => !Texts(window).Contains("Kopfrechnen"));
         Assert.DoesNotContain(made, place.Server.Rows("grades"));
-    }, before: Others);
+    });
 
     [Fact]
     public Task The_grade_of_an_exam_begins_with_what_is_known() => Run("de", async (place, app, window) =>
@@ -147,7 +144,7 @@ public sealed class GradesTests : WindowTest
         await Until(() => window.Current is GradesPage);
         var made = place.Server.Rows("grades")[^1];
         Assert.Equal((maths, 777L, "2027-01-11", 3.5m), (made.Id("subject")!.Value, made.Id("exam")!.Value, made.Text("date"), made.Number("number")!.Value));
-    }, before: Others);
+    });
 
     [Fact]
     public Task What_is_needed_is_answered_by_the_server() => Run("de", async (place, app, window) =>
@@ -218,7 +215,7 @@ public sealed class GradesTests : WindowTest
         await PressAsync(window, "Speichern");
         await Until(() => window.Current is GradesPage);
         Assert.Equal(("passed", true), (place.Server.Rows("grades")[^1].Text("value"), place.Server.Rows("grades")[^1].Flag("isAttempt")));
-    }, isStudent: true, before: Others);
+    }, isStudent: true);
 
     [Fact]
     public Task Where_more_is_better_the_way_of_the_grades_is_drawn() => Run("de", async (place, app, window) =>

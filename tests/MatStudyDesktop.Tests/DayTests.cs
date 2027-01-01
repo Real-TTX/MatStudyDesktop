@@ -9,21 +9,6 @@ namespace MatStudyDesktop.Tests;
 /// <summary>The start page, the calendar, events and the notifications of the settings.</summary>
 public sealed class DayTests : WindowTest
 {
-    /// <summary>What other areas answer and these pages ask for.</summary>
-    internal static void Others(FakeStudy server)
-    {
-        server.On("GET", "subjects", _ => FakeStudy.Json(server.Rows("subjects").Where(row => row.Id("term") == server.TermId)));
-        server.On("GET", "periods", _ => FakeStudy.Json(server.Rows("periods")));
-        server.On("GET", "homework", call => FakeStudy.Json(server.Rows("homework").Where(row => row.Day("due") >= call.Day("from") && row.Day("due") <= call.Day("to"))));
-        server.On("GET", "exams", call => FakeStudy.Json(server.Rows("exams").Where(row => row.Day("date") >= call.Day("from") && row.Day("date") <= call.Day("to"))));
-        server.On("POST", "homework/*/check", call =>
-        {
-            var row = server.Find("homework", call.Id(1))!;
-            row["done"] = call.Json.Flag("done");
-            return FakeStudy.Json(row.DeepClone());
-        });
-    }
-
     /// <summary>The answer to a question of the window.</summary>
     internal static async Task AnswerAsync(Window window, string name)
     {
@@ -55,7 +40,7 @@ public sealed class DayTests : WindowTest
         Assert.Single(window.GetVisualDescendants().OfType<LessonTile>(), tile => Name(tile)!.StartsWith(language == "de" ? "Jetzt" : "Now", StringComparison.Ordinal));
         Narrow(window);
         await Shot(window, "10-today-narrow");
-    }, before: Others);
+    });
 
     [Fact]
     public Task Homework_is_checked_off_and_put_back() => Run("de", async (place, _, window) =>
@@ -65,7 +50,7 @@ public sealed class DayTests : WindowTest
         await PressAsync(window, $"„{text}“ wieder öffnen");
         await Until(() => window.GetVisualDescendants().OfType<CheckRound>().Any(round => Name(round) == $"„{text}“ abhaken"));
         Assert.Equal(["{\"done\":true}", "{\"done\":false}"], place.Server.Asked.Where(item => item.Path.EndsWith("/check", StringComparison.Ordinal)).Select(item => item.Body));
-    }, before: Others);
+    });
 
     [Fact]
     public Task The_lesson_goes_along_with_the_clock_and_after_the_last_one_the_next_day_comes() => Run("de", async (place, _, window) =>
@@ -87,7 +72,7 @@ public sealed class DayTests : WindowTest
         page.Tick();
         await Until(() => Tile().StartsWith("Mo, 18. Januar", StringComparison.Ordinal), Tile);
         await Shot(window, "12-today-weekend");
-    }, before: Others);
+    });
 
     [Theory]
     [InlineData("de"), InlineData("en")]
@@ -95,7 +80,7 @@ public sealed class DayTests : WindowTest
     {
         await Says(window, language == "de" ? "Demnächst" : "Coming up", language == "de" ? "Aufgaben · Heute" : "Assignments · Today");
         await Shot(window, "13-today-student");
-    }, isStudent: true, before: Others);
+    }, isStudent: true);
 
     [Fact]
     public Task Without_lessons_the_start_says_what_to_do_first() => Run("de", async (place, app, window) =>
@@ -106,7 +91,7 @@ public sealed class DayTests : WindowTest
         window.Go(Place.Today);
         await PressAsync(window, "Stundenzeiten eintragen");
         Assert.IsType<PeriodsPage>(window.Current);
-    }, before: server => { Others(server); server.Empty(); server.Rows("periods").Add(new() { ["id"] = 1, ["number"] = 1, ["start"] = "08:00", ["end"] = "08:45" }); });
+    }, before: server => { server.Empty(); server.Rows("periods").Add(new() { ["id"] = 1, ["number"] = 1, ["start"] = "08:00", ["end"] = "08:45" }); });
 
     [Fact]
     public Task A_day_off_the_days_off_that_are_missing_and_the_next_term() => Run("de", async (place, _, window) =>
@@ -121,7 +106,6 @@ public sealed class DayTests : WindowTest
         await Shot(window, "16-today-free");
     }, before: server =>
     {
-        Others(server);
         server.Rows("free").Clear();
         var term = server.Rows("terms").MaxBy(row => row.Day("end"))!;
         foreach (var one in server.Rows("terms").Append(server.Me["terms"]!.AsArray().First(item => item!.AsObject().Id("id") == term.Id("id"))!.AsObject())) if (one.Id("id") == term.Id("id")) one["end"] = "2027-01-29";
@@ -145,7 +129,7 @@ public sealed class DayTests : WindowTest
         window.Go(Place.Today);
         window.Current!.New();
         Assert.IsType<HomeworkForm>(window.Current);
-    }, before: server => { Others(server); server.Cannot("grades"); });
+    }, before: server => { server.Cannot("grades"); });
 
     // ---------------------------------------------------------------------------------------- the calendar
 
@@ -164,7 +148,7 @@ public sealed class DayTests : WindowTest
         await Until(() => page.Grid is not null && Texts(window).Any(text => text?.Contains("Quadratische Funktionen", StringComparison.Ordinal) == true));
         Narrow(window);
         await Shot(window, "22-calendar-narrow");
-    }, before: Others);
+    });
 
     [Fact]
     public Task The_calendar_shows_only_what_is_chosen_and_every_entry_opens_its_page() => Run("de", async (place, _, window) =>
@@ -190,7 +174,7 @@ public sealed class DayTests : WindowTest
         await Until(() => place.Server.Asked.Any(item => item.Path.StartsWith("calendar", StringComparison.Ordinal)) && Texts(window).Any(text => text?.Contains("Quadratische Funktionen", StringComparison.Ordinal) == true) && Texts(window).All(text => text?.Contains("Elternabend", StringComparison.Ordinal) != true));
         window.Go(Place.Calendar);
         Assert.Equal(Core.Business.CalendarShow.Exams, (await FindAsync<Choice<Core.Business.CalendarShow>>(window, "Was?")).Chosen);
-    }, before: Others);
+    });
 
     [Theory]
     [InlineData("de"), InlineData("en")]
@@ -211,7 +195,7 @@ public sealed class DayTests : WindowTest
         await AnswerAsync(window, language == "de" ? "Beenden" : "End");
         await Says(window, language == "de" ? "Das Abo ist beendet." : "The subscription has ended.");
         Assert.Contains(place.Server.Asked, item => item is { Method: "DELETE", Path: "feed" });
-    }, before: Others);
+    });
 
     // ---------------------------------------------------------------------------------------- events
 
@@ -240,7 +224,7 @@ public sealed class DayTests : WindowTest
         Assert.Equal(("Probe der Schulband", "2027-01-14", "FREQ=WEEKLY;BYDAY=TH", 60, 1L), (made.Text("title"), made.Text("start"), made.Text("rule"), made.Int("reminder"), (made["shared"] as System.Text.Json.Nodes.JsonObject)?.Id("group")));
         Assert.Equal(new TimeOnly(17, 0), made.Time("startTime"));
         await Until(() => Texts(window).Any(text => text?.Contains("Probe der Schulband", StringComparison.Ordinal) == true));
-    }, before: Others);
+    });
 
     [Fact]
     public Task One_time_of_a_series_is_changed_and_the_following_ones_are_deleted() => Run("de", async (place, _, window) =>
@@ -270,7 +254,7 @@ public sealed class DayTests : WindowTest
         await Until(() => window.Current is CalendarPage);
         Assert.Contains(place.Server.Asked, item => item.Method == "DELETE" && item.Path.StartsWith("events/2", StringComparison.Ordinal));
         Assert.Contains("UNTIL=20270125", place.Server.Find("events", 2)!.Text("rule"));
-    }, before: Others);
+    });
 
     [Fact]
     public Task Who_only_reads_an_event_sees_no_form_and_an_organiser_takes_it_out_of_the_group() => Run("de", async (place, _, window) =>
@@ -287,7 +271,6 @@ public sealed class DayTests : WindowTest
         await Says(window, "Das gibt es nicht mehr.");
     }, before: server =>
     {
-        Others(server);
         var museum = server.Find("events", 3)!;
         (museum["title"], museum["canEdit"]) = ("Museum", false);
         (museum["shared"]!["isMe"], museum["shared"]!["name"], museum["shared"]!["canUnshare"]) = (false, "Ben", true);
@@ -314,5 +297,5 @@ public sealed class DayTests : WindowTest
         await Until(() => !window.GetVisualDescendants().OfType<TimeField>().Any());
         Assert.False(app.Settings.Read().TellsEvening);
         Assert.Equal(2, place.Server.Asked.Count(item => item is { Method: "PUT", Path: "me/notifications" }));
-    }, before: Others);
+    });
 }
