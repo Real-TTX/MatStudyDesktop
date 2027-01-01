@@ -31,10 +31,20 @@ public sealed class JsonFile<T>(string path) where T : class, new()
                     JsonSerializer.Serialize(stream, _value, Options);
                     stream.Flush(flushToDisk: true);
                 }
-                File.Move(path + ".new", path, overwrite: true);
+                TakePlace();
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
             return _value;
+        }
+    }
+
+    /// <summary>On Windows nothing takes the place of a file that somebody is reading, a virus scanner for one. That is over in a moment.</summary>
+    private void TakePlace()
+    {
+        for (var round = 1; ; round++)
+        {
+            try { File.Move(path + ".new", path, overwrite: true); return; }
+            catch (Exception exception) when (round < 20 && exception is (IOException or UnauthorizedAccessException)) { Thread.Sleep(25); }
         }
     }
 

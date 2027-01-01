@@ -104,6 +104,18 @@ public sealed class CoreTests : IDisposable
     }
 
     [Fact]
+    public async Task Somebody_reading_the_settings_does_not_keep_them_from_being_written()
+    {
+        using var app = _place.Start();
+        app.Settings.Update(settings => settings with { Theme = "dark" });
+        var reader = new FileStream(app.Paths.SettingsFile, FileMode.Open, FileAccess.Read, FileShare.Read);
+        var closing = Task.Run(async () => { await Task.Delay(120); reader.Dispose(); });
+        app.Settings.Update(settings => settings with { Theme = "light" });
+        await closing;
+        Assert.Contains("light", File.ReadAllText(app.Paths.SettingsFile));
+    }
+
+    [Fact]
     public void Settings_that_another_program_holds_end_nothing_and_are_not_replaced()
     {
         // Only there can a program keep others from a file.
