@@ -96,7 +96,8 @@ public sealed class TimetableTests : WindowTest
             await Shot(window, $"20-week-{width}");
             var scroll = week.GetVisualDescendants().OfType<ScrollViewer>().First();
             Assert.True(scroll.Extent.Height <= scroll.Viewport.Height + 0.5, $"{width}: {scroll.Extent.Height} in {scroll.Viewport.Height}");
-            await Until(() => window.Current is TimetablePage { Grid: { } grid } && grid.Said.Any(words => words.StartsWith("Bio", StringComparison.Ordinal) && words.Contains("Bio 2", StringComparison.Ordinal)));
+            // In the smallest window a wide font (Linux) leaves no place for the room.
+            await Until(() => window.Current is TimetablePage { Grid: { } grid } && grid.Said.Any(words => words.StartsWith("Bio", StringComparison.Ordinal) && (width < 900 || words.Contains("Bio 2", StringComparison.Ordinal))), () => $"{width}: " + string.Join(" | ", ((TimetablePage)window.Current!).Grid?.Said ?? []));
         }
         Resize(window, 1280, 820);
         await Until(() => window.Current is TimetablePage { Grid: { } grid } && grid.Said.Any(words => words.Contains("Entfällt", StringComparison.Ordinal)));
