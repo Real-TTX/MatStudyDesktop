@@ -40,7 +40,7 @@ internal sealed class ExamsPage : WorkPage
         await filter;
     }
 
-    private Task ShowListsAsync()
+    private async Task ShowListsAsync()
     {
         var round = _round;
         Action<List<Exam>> Taken(Action<List<Exam>> take) => list =>
@@ -49,7 +49,8 @@ internal sealed class ExamsPage : WorkPage
             take(list);
             Show();
         };
-        return Task.WhenAll([ShowAsync(Study.Exams(false, Subject), Taken(list => _coming = list)), .. Enumerable.Range(1, _pages).Select(page => ShowAsync(Study.Exams(true, Subject, page), Taken(list => _past[page] = list)))]);
+        await Task.WhenAll([ShowAsync(Study.Exams(false, Subject), Taken(list => _coming = list)), .. Enumerable.Range(1, _pages).Select(page => ShowAsync(Study.Exams(true, Subject, page), Taken(list => _past[page] = list)))]);
+        if (round == _round && !Left.IsCancellationRequested && (_coming is null || !_past.ContainsKey(1))) Frame.Body = Missing("clipboard", Words.Exams);
     }
 
     private void Show()
@@ -77,7 +78,7 @@ internal sealed class ExamsPage : WorkPage
             right.Children.Add(Ui.Button("chevron-down", T("Mehr laden", "Load more"), () =>
             {
                 _pages++;
-                Run(ShowListsAsync);
+                _ = ShowListsAsync();
             }).AtLeft());
         if (past.Count > 0) Scroll(new SideBySide(left, right, share: 0.56), Wide);
         else Scroll(left);
@@ -87,9 +88,7 @@ internal sealed class ExamsPage : WorkPage
 
     /// <summary>The last days to register and, once that is done, to withdraw.</summary>
     private List<Control> Deadlines(List<Exam> coming) => [.. coming.Select(item => (Item: item, Day: item.Registered ? item.WithdrawBy : item.RegisterBy)).Where(one => one.Day >= Words.Today).OrderBy(one => one.Day).Select(one =>
-        Rows.Line(one.Item.Subject?.Color, one.Item.Title, (one.Item.Registered ? F("Abmelden bis {0}", "Withdraw by {0}", Words.Day(one.Day!.Value)) : F("Anmelden bis {0}", "Register by {0}", Words.Day(one.Day!.Value))), () => Open(one.Item.Id), Rest(one.Day.Value)))];
-
-    private static MatStatePill Rest(DateOnly day) => new(Words.Until(day), "clock", day.DayNumber - Words.Today.DayNumber <= 3 ? MatTone.Warning : MatTone.Muted);
+        Rows.Deadline(one.Item.Subject, one.Item.Title, one.Item.Registered ? DeadlineKind.Withdraw : DeadlineKind.Register, one.Day!.Value, () => Open(one.Item.Id)))];
 
     private void Open(long id) => Window.Open(Place.Exams, () => new ExamPage(Window, id, ToList));
     private void ToList() => Window.Go(Place.Exams);
@@ -126,7 +125,7 @@ internal sealed class ExamPage : WorkPage
             item.Room is { Length: > 0 } room ? new MatFact(T("Raum", "Room"), room) : null, item.Date >= Words.Today ? new MatFact(T("Erinnerung", "Reminder"), Words.Reminder(item.ReminderDays * 1440)) : null, SharedFact(item.Shared)];
         var left = new StackPanel { Spacing = 16, Children = { Facts(facts) } };
         if (item.RegisterBy is not null || item.WithdrawBy is not null || Words.IsUniversity) left.Children.Add(Registration(item));
-        if (item.Notes is { Length: > 0 } notes) left.Children.Add(Ui.Card(new StackPanel { Spacing = 8, Children = { Ui.Text(T("Notizen", "Notes"), "MatText.SectionTitle"), new SelectableTextBlock { Text = notes, TextWrapping = TextWrapping.Wrap } } }));
+        if (item.Notes is { Length: > 0 } notes) left.Children.Add(Rows.Card("file-text", T("Notizen", "Notes"), [new SelectableTextBlock { Text = notes, TextWrapping = TextWrapping.Wrap, Margin = new Avalonia.Thickness(10, 0, 10, 8) }]));
         var right = new StackPanel { Spacing = 16 };
         if (item.Topics.Count > 0) right.Children.Add(Topics(item));
         // What the other areas have said stays while a topic is checked off.
@@ -159,10 +158,10 @@ internal sealed class ExamPage : WorkPage
         var toggle = new ToggleSwitch { IsChecked = item.Registered };
         toggle.IsCheckedChanged += (_, _) => Change(item, () => Study.RegisterAsync(_id, toggle.IsChecked == true));
         string By(DateOnly day) => day >= Words.Today ? $"{Words.ShortDay(day)} ({Words.Until(day)})" : Words.ShortDay(day);
-        var lines = new StackPanel { Spacing = 4, Children = { Ui.Text(T("Anmeldung", "Registration"), "MatText.SectionTitle") } };
+        var lines = new StackPanel { Spacing = 4, Margin = new Avalonia.Thickness(10, 0, 10, 8) };
         lines.Children.Add(MatFormFields.SwitchRow(T("Angemeldet", "Registered"), item.RegisterBy is { } first ? F("Anmelden bis {0}", "Register by {0}", By(first)) : null, toggle, isLast: true));
         if (item.WithdrawBy is { } last) lines.Children.Add(Ui.Text(F("Abmelden bis {0}", "Withdraw by {0}", By(last)), "MatText.Muted"));
-        return Ui.Card(lines);
+        return Rows.Card("clipboard", T("Anmeldung", "Registration"), [lines]);
     }
 
     /// <summary>The answer has the exam as it is now; without one it stays as it was.</summary>

@@ -78,7 +78,7 @@ internal sealed class EventPage : Page
         var notes = new TextBox { Text = item?.Notes ?? "", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 84, MaxLength = 4000 };
         // A series with a part this program does not know is shown and not changed.
         var rule = item?.Rule is { } text && Rule.Parse(text) is null ? null : new RuleField(item?.Rule, first);
-        var repeats = (Control?)rule ?? new MatFormField { Label = T("Wiederholen", "Repeat"), Content = Ui.Text(item!.RuleText ?? "") };
+        var repeats = Fields.Add("rule", rule is null ? T("Wiederholen", "Repeat") : "", (Control?)rule ?? Ui.Text(item!.RuleText ?? ""));
         var reminder = new Choice<int?>(T("Erinnerung", "Reminder"), Reminders.Append(item?.Reminder ?? 0).Distinct().Order().Select(minutes => ((int?)minutes, Words.Reminder(minutes))).Prepend((null, Words.Reminder(null))), item is null ? 60 : item.Reminder);
         var about = CommonChoices.Subject(subjects, item?.Subject?.Id, CommonChoices.None, item?.Subject);
         var group = CommonChoices.Group(Study, item?.Shared?.Group);
@@ -115,7 +115,7 @@ internal sealed class EventPage : Page
             rule?.Starts(to);
         };
         var beforeTime = startTime.Time;
-        startTime.LostFocus += (_, _) =>
+        void Follow()
         {
             if (startTime.Time is { } to && beforeTime is { } from && endTime.Time is { } till && to != from && start.Value == end.Value)
             {
@@ -123,15 +123,18 @@ internal sealed class EventPage : Page
                 endTime.Text = Words.Time(to.ToTimeSpan() + length < TimeSpan.FromDays(1) ? to.Add(length) : new TimeOnly(23, 59));
             }
             beforeTime = startTime.Time ?? beforeTime;
-        };
+        }
+        startTime.LostFocus += (_, _) => Follow();
         Show();
 
         async Task SaveAsync()
         {
+            // Enter saves while the keyboard is still in the field.
+            Follow();
             var isTimed = isAllDay.IsChecked != true;
             if (isTimed && startTime.Time is null) throw new FormException("start", T("Gib eine Uhrzeit ein, zum Beispiel 17:00.", "Enter a time, for example 17:00."));
             if (isTimed && !endTime.IsValid) throw new FormException("end", T("Gib eine Uhrzeit ein, zum Beispiel 18:30.", "Enter a time, for example 18:30."));
-            var input = new EventInput(title.Text ?? "", start.Value ?? first, isTimed ? startTime.Time : null, end.Value, isTimed ? endTime.Time : null, place.Text ?? "", notes.Text ?? "", rule is null ? item!.Rule : rule.Text, about.Chosen, group.Chosen, reminder.Chosen);
+            var input = new EventInput(title.Text ?? "", start.Value ?? first, isTimed ? startTime.Time : null, end.Value, isTimed ? endTime.Time : null, place.Text ?? "", notes.Text ?? "", isSeries && scope.Chosen == SeriesScope.One ? null : rule is null ? item!.Rule : rule.Text, about.Chosen, group.Chosen, reminder.Chosen);
             if (item is null) await Study.AddEventAsync(input, Left);
             else await Study.SaveEventAsync(item.Id, input, _day, isSeries ? scope.Chosen : SeriesScope.All, Left);
             Window.Memory.CalendarDay = input.Start;

@@ -176,6 +176,45 @@ public sealed class WorkTests : WindowTest
     });
 
     [Fact]
+    public Task Without_a_connection_what_was_never_loaded_is_missing_and_not_something_else() => Work("de", async (place, window) =>
+    {
+        const string Away = "Keine Verbindung zu MatStudy.";
+        bool SaysAway() => Texts(window).Any(text => text?.StartsWith(Away, StringComparison.Ordinal) == true);
+        window.Go(Place.Exams);
+        await Says(window, "Quadratische Funktionen");
+        window.Go(Place.Homework);
+        await Says(window, "Workbook p. 31");
+        place.Server.IsAway = true;
+        Boxes(window).First().Text = "halbe Seite";
+        await Says(window, "Hausaufgaben nicht geladen");
+        await Until(SaysAway);
+        Assert.DoesNotContain("Workbook p. 31", Texts(window));
+        await Shot(window, "36-homework-missing");
+        Boxes(window).First().Text = "";
+        await Says(window, "Workbook p. 31");
+        Box(window, "Erledigte zeigen").IsChecked = true;
+        await Says(window, "Workbook p. 31", "Nicht geladen");
+        Assert.True(SaysAway());
+        window.Go(Place.Exams);
+        await Says(window, "Quadratische Funktionen");
+        Choice<long?>(window, "Fach").Choose(4);
+        await Says(window, "Arbeiten nicht geladen");
+        Assert.True(SaysAway());
+        window.Open(Place.Homework, () => new HomeworkDayPage(window, FakeStudy.Today, () => { }));
+        await Says(window, "Tag nicht geladen");
+        place.Server.IsAway = false;
+        await PressAsync(window, "Noch einmal");
+        await Until(() => Boxes(window).Any(box => Name(box) == "Biologie"));
+        // The fields of one day are not those of another.
+        place.Server.IsAway = true;
+        await PressAsync(window, "Tag danach");
+        await Says(window, "Tag nicht geladen");
+        Assert.DoesNotContain("Speichern", Buttons(window));
+        Assert.DoesNotContain(Boxes(window), box => Name(box) == "Biologie");
+        await Shot(window, "37-homework-day-missing");
+    });
+
+    [Fact]
     public Task A_long_list_is_loaded_page_by_page() => Work("de", async (place, window) =>
     {
         window.Go(Place.Homework);
@@ -360,6 +399,25 @@ public sealed class WorkTests : WindowTest
 
         TextBox Box(string name) => Boxes(window).First(box => Name(box) == name);
     }, before: server => server.Find("subjects", 3)!["group"] = 1);
+
+    [Fact]
+    public Task Who_types_on_the_whole_day_goes_on_when_somebody_else_changes_something() => Work("de", async (place, window) =>
+    {
+        window.Open(Place.Homework, () => new HomeworkDayPage(window, FakeStudy.Today, () => { }));
+        await Until(() => Boxes(window).Any(box => Name(box) == "Biologie"));
+        var box = Boxes(window).First(box => Name(box) == "Biologie");
+        box.Focus();
+        int Asked() => place.Server.Asked.Count(one => one.Path.StartsWith("timetable", StringComparison.Ordinal));
+        var before = Asked();
+        place.Server.Tell();
+        await Until(() => Asked() > before);
+        await Shot(window, "35-homework-day-typing");
+        Assert.True(box.IsFocused);
+        // Another lesson is the next one: the field shows it.
+        place.Server.Find("subjects", 4)!["name"] = "Bio";
+        place.Server.Tell();
+        await Until(() => Texts(window).Contains("Bio"));
+    });
 
     [Fact]
     public Task Who_has_nothing_finds_the_way_to_the_first_entry() => Work("de", async (_, window) =>

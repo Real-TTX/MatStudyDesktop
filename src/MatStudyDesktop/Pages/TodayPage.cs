@@ -164,12 +164,12 @@ internal sealed class TodayPage : Page
     {
         var now = TimeOnly.FromDateTime(Words.Now);
         var (isOver, isNow) = (isToday && slot.End <= now, isToday && slot.TakesPlace && slot.Start <= now && now < slot.End);
-        var times = new StackPanel { Width = 58, Spacing = 1, VerticalAlignment = VerticalAlignment.Center, Children = { Ui.Text(Words.Time(slot.Start), wraps: false).Use(TextBlock.ForegroundProperty, "Mat.Text"), Ui.Text(Words.Time(slot.End), "MatText.Muted", wraps: false) } };
-        ((TextBlock)times.Children[0]).FontWeight = FontWeight.SemiBold;
+        var times = new StackPanel { Width = 58, Spacing = 1, VerticalAlignment = VerticalAlignment.Center, Children = { Ui.Text(Words.Time(slot.Start), wraps: false).Use(TextBlock.ForegroundProperty, isOver ? "Mat.TextMuted" : "Mat.Text"), Ui.Text(Words.Time(slot.End), "MatText.Muted", wraps: false) } };
+        ((TextBlock)times.Children[0]).FontWeight = isOver ? FontWeight.Normal : FontWeight.SemiBold;
         List<string> details = [.. new[] { slot.Kind == LessonKind.Lesson ? null : Words.Of(slot.Kind), slot.Room, slot.Teacher, slot.Note }.OfType<string>().Where(text => text.Length > 0)];
         var words = new StackPanel { Margin = new Thickness(12, 0), Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
-        var name = Ui.Text(slot.Subject.Name, wraps: false).Use(TextBlock.ForegroundProperty, slot.TakesPlace ? "Mat.Text" : "Mat.TextMuted");
-        name.FontWeight = isNow ? FontWeight.SemiBold : FontWeight.Medium;
+        var name = Ui.Text(slot.Subject.Name, wraps: false).Use(TextBlock.ForegroundProperty, slot.TakesPlace && !isOver ? "Mat.Text" : "Mat.TextMuted");
+        name.FontWeight = isNow ? FontWeight.SemiBold : isOver ? FontWeight.Normal : FontWeight.Medium;
         if (!slot.TakesPlace) name.TextDecorations = TextDecorations.Strikethrough;
         words.Children.Add(name);
         if (details.Count > 0)
@@ -187,8 +187,8 @@ internal sealed class TodayPage : Page
         }
         var row = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto"), Opacity = isOver ? 0.55 : 1,
-            Children = { times, new Border { Width = 4, CornerRadius = new CornerRadius(2), Background = Ui.Colour(slot.Subject.Color) }.Cell(0, 1), words.Cell(0, 2) }
+            ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto"),
+            Children = { times, new Border { Width = 4, CornerRadius = new CornerRadius(2), Background = Ui.Colour(slot.Subject.Color), Opacity = isOver ? 0.55 : 1 }.Cell(0, 1), words.Cell(0, 2) }
         };
         if (Rows.StateOf(slot) is { } state) { state.VerticalAlignment = VerticalAlignment.Center; row.Children.Add(state.Cell(0, 3)); }
         var line = Rows.Press(row, $"{Words.Times(slot.Start, slot.End)} {slot.Subject.Name}{string.Concat(details.Select(text => ", " + text))}", () => Open(slot));
@@ -210,16 +210,21 @@ internal sealed class TodayPage : Page
         return Rows.Card("check-square", $"{Words.Homework} · {Words.Day(due)}", lines.Count == 0 ? [Rows.Nothing(T("Nichts offen.", "Nothing open."))] : lines.Select(item => Line(item, item.Due != due)), All(Place.Homework));
     }
 
-    private Control Line(Homework item, bool showsDue) => Rows.Homework(item, done => Run(async () =>
-    {
-        var now = await Study.CheckHomeworkAsync(item.Id, done);
-        if (now.Done) _checked[item.Id] = now;
-        else _checked.Remove(item.Id);
-        await LoadAsync();
-    }), () => Open(Place.Homework, () => new HomeworkView(Window, item.Id, ToToday)), showsDue);
+    private Control Line(Homework item, bool showsDue) => Rows.Homework(item, done => Check(item, done), () => Open(Place.Homework, () => new HomeworkView(Window, item.Id, ToToday)), showsDue);
 
-    private Control Deadline(Deadline item) => Rows.Line(item.Subject?.Color, item.Title, item.Kind == DeadlineKind.Register ? F("Anmelden bis {0}", "Register by {0}", Words.ShortDay(item.Date)) : F("Abmelden bis {0}", "Withdraw by {0}", Words.ShortDay(item.Date)),
-        () => Open(Place.Exams, () => new ExamPage(Window, item.Exam, ToToday)), new MatStatePill(Words.Until(item.Date), "bell", item.Date.DayNumber - Words.Today.DayNumber <= 3 ? MatTone.Warning : MatTone.Muted));
+    private async void Check(Homework item, bool done)
+    {
+        if (await TryAsync(async () =>
+        {
+            var now = await Study.CheckHomeworkAsync(item.Id, done);
+            if (now.Done) _checked[item.Id] = now;
+            else _checked.Remove(item.Id);
+        })) await LoadAsync();
+        // The round has shown it already; it did not happen.
+        else if (!Left.IsCancellationRequested && _home is { } home) Show(home);
+    }
+
+    private Control Deadline(Deadline item) => Rows.Deadline(item.Subject, item.Title, item.Kind, item.Date, () => Open(Place.Exams, () => new ExamPage(Window, item.Exam, ToToday)));
 
     private Border Cards(int due) => Hint("layers", due == 1 ? T("1 Karte ist fällig", "1 card is due") : F("{0} Karten sind fällig", "{0} cards are due", due), null,
         Ui.Button("play", T("Lernen", "Learn"), () => Open(Place.Cards, () => new LearnPage(Window, null, ToToday)), isPrimary: true));

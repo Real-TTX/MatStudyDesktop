@@ -83,9 +83,15 @@ internal static class Rows
         List<string> details = [Words.Day(item.Date) + (item.Start is { } at ? ", " + Words.Time(at) : "")];
         if (item.Room is { Length: > 0 } room) details.Add(room);
         if (item.Topics.Count > 0) details.Add(F("{0} von {1} gelernt", "{0} of {1} learned", item.Topics.Count(topic => topic.Done), item.Topics.Count));
-        var days = item.Date.DayNumber - Words.Today.DayNumber;
-        return Line(item.Subject?.Color, item.Title, string.Join(" · ", details), open, days < 0 ? null : new MatStatePill(Words.Until(item.Date), "clock", days <= 3 ? MatTone.Warning : MatTone.Muted));
+        return Line(item.Subject?.Color, item.Title, string.Join(" · ", details), open, item.Date < Words.Today ? null : Rest(item.Date));
     }
+
+    /// <summary>The last day to register for an exam or to withdraw.</summary>
+    public static Control Deadline(SubjectName? subject, string title, DeadlineKind kind, DateOnly day, Action open) =>
+        Line(subject?.Color, title, kind == DeadlineKind.Register ? F("Anmelden bis {0}", "Register by {0}", Words.ShortDay(day)) : F("Abmelden bis {0}", "Withdraw by {0}", Words.ShortDay(day)), open, Rest(day));
+
+    /// <summary>How long it is until a day; the last three stand out.</summary>
+    private static MatStatePill Rest(DateOnly day) => new(Words.Until(day), "clock", day.DayNumber - Words.Today.DayNumber <= 3 ? MatTone.Warning : MatTone.Muted);
 
     /// <summary>An event: when and where.</summary>
     /// <param name="group">The colour of its group, for one of no subject.</param>

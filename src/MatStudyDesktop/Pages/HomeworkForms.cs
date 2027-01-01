@@ -219,7 +219,12 @@ internal sealed class HomeworkDayPage : WorkPage
     private readonly Dictionary<long, TextBox> _texts = [];
     private readonly Button _save;
     private DateOnly _day;
-    private IReadOnlyList<Subject> _given = [];
+    private List<Subject>? _subjects;
+    private List<PlanDay>? _days;
+    private List<Given> _given = [];
+
+    /// <summary>What a field shows: the subject, and when its next lesson is.</summary>
+    private sealed record Given(long Id, string Name, string Color, long? Group, DateOnly? Next);
 
     public HomeworkDayPage(MainWindow window, DateOnly day, Action back) : base(window, T("Ganzer Tag", "Whole day"))
     {
@@ -235,6 +240,8 @@ internal sealed class HomeworkDayPage : WorkPage
     {
         if (days == 0) return;
         _day = _day.AddDays(days);
+        // The fields are of the other day, and saved now they would become homework of this one.
+        (_days, _given, Frame.Body, _save.IsVisible) = (null, [], null, false);
         Mark();
         _ = LoadAsync();
     }
@@ -245,24 +252,25 @@ internal sealed class HomeworkDayPage : WorkPage
         _weekday.Text = Culture.DateTimeFormat.GetDayName(_day.DayOfWeek);
     }
 
-    public override Task LoadAsync() => TryAsync(async () =>
+    public override async Task LoadAsync()
     {
         var day = _day;
-        var subjects = await KnownAsync(Subjects);
-        await Study.ShowAsync(Study.Timetable(day, day.AddDays(60)), days =>
-        {
-            if (day == _day) Show(subjects, days);
-        }, Left);
-    }, isAsking: true);
+        await Task.WhenAll(
+            ShowAsync(Subjects, subjects => { _subjects = subjects; Show(); }),
+            ShowAsync(Study.Timetable(day, day.AddDays(60)), days => { if (day == _day) { _days = days; Show(); } }));
+        if (day == _day && !Left.IsCancellationRequested && (_subjects is null || _days is null)) Frame.Body = Missing("calendar", T("Tag", "Day"));
+    }
 
-    private void Show(List<Subject> subjects, List<PlanDay> days)
+    private void Show()
     {
+        if (_subjects is not { } subjects || _days is not { } days) return;
         bool IsOn(Subject subject, PlanDay one) => one.Lessons.Any(slot => slot.TakesPlace && slot.Subject.Id == subject.Id);
         var today = days[0];
         // In the order of the lessons, a double lesson once.
-        var given = today.Lessons.Where(slot => slot.TakesPlace).Select(slot => subjects.Find(subject => subject.Id == slot.Subject.Id)).OfType<Subject>().Distinct().ToList();
+        List<Given> given = [.. today.Lessons.Where(slot => slot.TakesPlace).Select(slot => subjects.Find(subject => subject.Id == slot.Subject.Id)).OfType<Subject>().DistinctBy(subject => subject.Id)
+            .Select(subject => new Given(subject.Id, subject.Name, subject.Color, subject.Group, days.Skip(1).FirstOrDefault(one => IsOn(subject, one))?.Date))];
         // The same fields stay as they are, also the cursor in one of them.
-        if (Frame.Body is ScrollViewer && given.SequenceEqual(_given)) return;
+        if (given.Count > 0 && given.SequenceEqual(_given)) return;
         _given = given;
         _save.IsVisible = given.Count > 0;
         if (given.Count == 0)
@@ -275,8 +283,7 @@ internal sealed class HomeworkDayPage : WorkPage
         {
             if (!_texts.TryGetValue(subject.Id, out var text)) _texts[subject.Id] = text = new TextBox { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 62, MaxLength = 500 }.Named(subject.Name);
             (text.Parent as Panel)?.Children.Remove(text);
-            var next = days.Skip(1).FirstOrDefault(one => IsOn(subject, one))?.Date;
-            var head = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Children = { new Border { Width = 4, Height = 16, CornerRadius = new CornerRadius(2), Background = Ui.Colour(subject.Color), Margin = new Thickness(0, 0, 10, 0) }, Heading(subject.Name).Cell(0, 1), Ui.Text(next is { } due ? F("fällig {0}", "due {0}", due == Words.Today.AddDays(1) ? Words.Until(due) : Words.Day(due)) : T("Ohne Datum", "No date"), "MatText.Muted", wraps: false).Cell(0, 2) } };
+            var head = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Children = { new Border { Width = 4, Height = 16, CornerRadius = new CornerRadius(2), Background = Ui.Colour(subject.Color), Margin = new Thickness(0, 0, 10, 0) }, Heading(subject.Name).Cell(0, 1), Ui.Text(subject.Next is { } due ? F("fällig {0}", "due {0}", due == Words.Today.AddDays(1) ? Words.Until(due) : Words.Day(due)) : T("Ohne Datum", "No date"), "MatText.Muted", wraps: false).Cell(0, 2) } };
             cards.Children.Add(Ui.Card(new StackPanel { Spacing = 10, Children = { head, text } }, 14));
         }
         var page = new StackPanel { Spacing = 16, Children = { cards } };

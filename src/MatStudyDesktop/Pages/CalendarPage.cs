@@ -16,7 +16,8 @@ internal sealed class CalendarPage : Page
     private readonly ContentControl _month = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
     private readonly ScrollViewer _day = new() { HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
     private readonly Border _side;
-    private List<CalendarEntry> _entries = [];
+    /// <summary>null until something is known of this month.</summary>
+    private List<CalendarEntry>? _entries;
 
     public CalendarPage(MainWindow window) : base(window, "")
     {
@@ -24,7 +25,7 @@ internal sealed class CalendarPage : Page
         show.SelectionChanged += (_, _) =>
         {
             window.Memory.CalendarShow = show.Chosen;
-            _ = LoadAsync();
+            Anew();
         };
         Frame.SetToolbar(Ui.Ways(T("Vorheriger Monat", "Previous month"), T("Nächster Monat", "Next month"), Move, Ui.Today(() => Turn(Words.Today)), show));
         Frame.AddHeaderButton(Ui.Button("link", T("Kalender-Abo", "Subscription"), () => Window.Open(Place.Calendar, () => new FeedPage(Window, ToCalendar))));
@@ -55,18 +56,21 @@ internal sealed class CalendarPage : Page
         _ => new EventPage(Window, item.Id, item.Date, ToCalendar)
     });
 
-    public override Task LoadAsync()
+    public override async Task LoadAsync()
     {
         var (month, show) = (new DateOnly(Day.Year, Day.Month, 1), Window.Memory.CalendarShow);
         Frame.Title = Words.Month(Day);
         var (from, weeks) = MonthGrid.Range(Day);
-        return ShowAsync(Study.Calendar(from, from.AddDays(weeks * 7 - 1), show), entries =>
+        // Somebody may have gone on to another month or chosen something else meanwhile.
+        bool IsStill() => new DateOnly(Day.Year, Day.Month, 1) == month && Window.Memory.CalendarShow == show;
+        await ShowAsync(Study.Calendar(from, from.AddDays(weeks * 7 - 1), show), entries =>
         {
-            // Somebody has gone on to another month or chosen something else meanwhile.
-            if (new DateOnly(Day.Year, Day.Month, 1) != month || Window.Memory.CalendarShow != show) return;
+            if (!IsStill()) return;
             _entries = entries;
             Draw();
         });
+        if (_entries is not null || !IsStill() || Left.IsCancellationRequested) return;
+        (_month.Content, _side.IsVisible) = (Missing("calendar", T("Monat", "Month")), false);
     }
 
     private void Move(int months)
@@ -79,14 +83,20 @@ internal sealed class CalendarPage : Page
     {
         var isSame = day.Year == Day.Year && day.Month == Day.Month;
         Day = day;
-        if (!isSame) _entries = [];
+        if (isSame && _entries is not null) Draw();
+        else Anew();
+    }
+
+    private void Anew()
+    {
+        _entries = null;
         Draw();
-        if (!isSame) _ = LoadAsync();
+        _ = LoadAsync();
     }
 
     private void Draw()
     {
-        var grid = new MonthGrid(Day, Day, _entries);
+        var grid = new MonthGrid(Day, Day, _entries ?? []);
         grid.Chosen += day =>
         {
             // A day at the edge belongs to another month: the grid stays, or a second click would land elsewhere.
@@ -97,7 +107,7 @@ internal sealed class CalendarPage : Page
         grid.Adding += Add;
         grid.Opening += Open;
         Frame.Title = Words.Month(Day);
-        _month.Content = grid;
+        (_month.Content, _side.IsVisible) = (grid, true);
         DrawDay();
     }
 
@@ -106,8 +116,11 @@ internal sealed class CalendarPage : Page
         var heading = Ui.Text(Words.LongDay(Day), "MatText.SectionTitle");
         heading.Margin = new Thickness(10, 0, 0, 8);
         var column = new StackPanel { Children = { heading } };
-        var lines = MonthGrid.On(_entries, Day).Select(Line).ToList();
-        column.Children.AddRange(lines.Count == 0 ? [Rows.Nothing(T("An diesem Tag ist nichts.", "Nothing on this day."))] : lines);
+        if (_entries is { } entries)
+        {
+            var lines = MonthGrid.On(entries, Day).Select(Line).ToList();
+            column.Children.AddRange(lines.Count == 0 ? [Rows.Nothing(T("An diesem Tag ist nichts.", "Nothing on this day."))] : lines);
+        }
         _day.Content = column;
     }
 
@@ -142,8 +155,8 @@ internal sealed class FeedPage : Page
         if (Study.Has("timetable"))
         {
             // The server does not say how it is now: nothing is chosen until the person does.
-            var lessons = new Choice<bool?>(T("Stundenplan", "Timetable"), [(null, T("Wie bisher", "As before")), (true, T("Mit Stundenplan", "With the timetable")), (false, T("Ohne Stundenplan", "Without the timetable"))], null);
-            lessons.SelectionChanged += (_, _) => { if (lessons.Chosen is { } on) Run(() => Study.FeedAsync(on, cancellationToken: Left)); };
+            var lessons = new Choice<bool>(T("Stundenplan", "Timetable"), [(true, T("Mit Stundenplan", "With the timetable")), (false, T("Ohne Stundenplan", "Without the timetable"))], true) { SelectedIndex = -1, PlaceholderText = T("Auswählen", "Choose") };
+            lessons.SelectionChanged += (_, _) => Run(() => Study.FeedAsync(lessons.Chosen, cancellationToken: Left));
             form.Children.Add(Fields.Add("lessons", T("Stundenplan", "Timetable"), lessons));
         }
         form.Children.Add(new MatActionBar { Margin = new Thickness(0, 8, 0, 0), Children = { Ui.Button("refresh", T("Neue Adresse", "New address"), () => _ = RenewAsync()), Ui.Danger("x", T("Abo beenden", "End subscription"), () => _ = EndAsync()) } });

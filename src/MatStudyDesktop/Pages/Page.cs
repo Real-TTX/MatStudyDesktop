@@ -187,6 +187,9 @@ internal abstract class Page : UserControl
         return button;
     }
 
+    /// <summary>In the place of what was never loaded and cannot be loaded now: what stood there before belongs to something else.</summary>
+    protected MatEmptyState Missing(string icon, string what) => new(icon, F("{0} nicht geladen", "{0} not loaded", what), T("Versuch es später noch einmal.", "Try again later."), Ui.Button("refresh", T("Noch einmal", "Try again"), () => _ = LoadAsync()));
+
     /// <summary>Puts words on the clipboard and says so.</summary>
     protected void Copy(string words) => Run(async () =>
     {
