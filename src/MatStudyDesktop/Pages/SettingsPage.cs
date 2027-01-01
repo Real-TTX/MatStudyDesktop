@@ -17,7 +17,7 @@ internal sealed class SettingsPage : Page
     private readonly TextBlock _checked = Ui.Text("");
     private readonly Button _check, _install;
     private string? _shown;
-    private readonly StackPanel _ofThePerson = new();
+    private readonly StackPanel _ofThePerson = new(), _offEverywhere = new();
     private Core.Models.Notifications? _notifications;
     private bool _isInstalling;
 
@@ -53,7 +53,7 @@ internal sealed class SettingsPage : Page
             ShowNotifications();
         };
         Add(SettingsTab.Notifications, T("Benachrichtigungen", "Notifications"),
-            MatFormFields.SwitchRow(T("Termine und Aufgaben", "Events and homework"), T("Für Termine, und zwei Stunden bevor etwas mit Uhrzeit fällig ist.", "For events, and two hours before something with a time is due."), reminders),
+            MatFormFields.SwitchRow(T("Termine und Aufgaben", "Events and homework"), T("Für Termine, und zwei Stunden bevor etwas mit Uhrzeit fällig ist.", "For events, and two hours before something with a time is due."), reminders), _offEverywhere,
             MatFormFields.SwitchRow(T("Für morgen", "For tomorrow"), T("Eine Nachricht am Abend, nur wenn etwas ansteht.", "One notification in the evening, only when there is something."), evening), _ofThePerson);
 
         _check = Ui.Button("refresh", T("Nach Updates suchen", "Check for updates"), () => _ = CheckAsync());
@@ -88,11 +88,14 @@ internal sealed class SettingsPage : Page
 
     // ---------------------------------------------------------------------------------------- notifications
 
-    /// <summary>When the evening is and what it names: of the person, the same on every device.</summary>
+    /// <summary>Whether there are reminders, when the evening is and what it names: of the person, the same on every device.</summary>
     private void ShowNotifications()
     {
         _notifications = Study.Me?.Notifications;
         _ofThePerson.Children.Clear();
+        _offEverywhere.Children.Clear();
+        if (_notifications is { Reminders: false })
+            _offEverywhere.Children.Add(MatFormFields.Row(T("Erinnerungen sind ausgeschaltet", "Reminders are off"), T("Gilt auf allen Geräten.", "The same on all devices."), Ui.Button("bell", T("Einschalten", "Turn on"), () => SaveNotifications(all => all with { Reminders = true }))));
         if (_notifications is not { } now || !Window.Core.Settings.Read().TellsEvening) return;
         var time = new Controls.TimeField(T("Uhrzeit", "Time"), now.Evening);
         void Take()
@@ -101,7 +104,9 @@ internal sealed class SettingsPage : Page
             else if (time.Time != _notifications?.Evening) SaveNotifications(all => all with { Evening = time.Time });
         }
         time.LostFocus += (_, _) => Take();
-        time.DropDownClosed += (_, _) => Take();
+        // It also closes while somebody types and nothing in it fits any more.
+        time.DropDownClosed += (_, _) => { if (time.SelectedItem as string == time.Text) Take(); };
+        time.KeyDown += (_, e) => { if (e.Key == Avalonia.Input.Key.Enter) Take(); };
         var isLast = !Study.Has("cards");
         _ofThePerson.Children.Add(MatFormFields.Row(T("Uhrzeit", "Time"), now.Evening is null ? T("Ohne Uhrzeit kommt keine Nachricht.", "Without a time there is no notification.") : T("Gilt auf allen Geräten.", "The same on all devices."), time, isLast));
         if (isLast) return;
@@ -113,7 +118,7 @@ internal sealed class SettingsPage : Page
     private void SaveNotifications(Func<Core.Models.Notifications, Core.Models.Notifications> change) => Run(async () =>
     {
         if (Study.Me?.Notifications is not { } now) return;
-        try { await Study.SaveNotificationsAsync(change(now), Left); }
+        try { await Study.SaveNotificationsAsync(change(now)); }
         // What is shown is what is true, also after a refusal.
         finally { ShowNotifications(); }
     });
@@ -140,8 +145,11 @@ internal sealed class SettingsPage : Page
 
     private Task DisconnectAsync() => TryAsync(async () =>
     {
+        // A last try, but nobody waits long for a server that does not answer.
+        await Task.WhenAny(Study.SendAnswersAsync(), Task.Delay(TimeSpan.FromSeconds(5)));
         if (!await ConfirmDialog.AskAsync(Window, T("Computer trennen?", "Disconnect this computer?"),
-                T("Alles bleibt in MatStudy. Hier siehst du es erst wieder, wenn du dich neu anmeldest.", "Everything stays in MatStudy. You see it here again once you sign in."), T("Trennen", "Disconnect"), isDestructive: true)) return;
+                Study.AnswersWaiting is > 0 and var waiting ? F("Noch nicht gesendete Antworten zu Karteikarten: {0}. Sie gehen verloren.", "Flashcard answers not sent yet: {0}. They will be lost.", waiting)
+                    : T("Alles bleibt in MatStudy. Hier siehst du es erst wieder, wenn du dich neu anmeldest.", "Everything stays in MatStudy. You see it here again once you sign in."), T("Trennen", "Disconnect"), isDestructive: true)) return;
         // Also when the page is left meanwhile: half a disconnecting would leave the key behind.
         await Window.Core.DisconnectAsync(default);
     });

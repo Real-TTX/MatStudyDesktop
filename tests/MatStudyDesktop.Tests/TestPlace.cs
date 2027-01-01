@@ -4,16 +4,31 @@ using MatStudyDesktop.Core.Models;
 
 namespace MatStudyDesktop.Tests;
 
+/// <summary>A folder that is gone at the end, also when a file is let go of a moment late.</summary>
+internal sealed class TestFolder : IDisposable
+{
+    public string Path { get; } = Directory.CreateTempSubdirectory("matstudy-client-").FullName;
+
+    public void Dispose()
+    {
+        for (var round = 0; ; round++)
+        {
+            try { Directory.Delete(Path, recursive: true); return; }
+            catch (IOException) when (round < 20) { Thread.Sleep(50); }
+        }
+    }
+}
+
 /// <summary>A MatStudy of its own on this computer, with a clock that stands at the day of <see cref="FakeStudy"/>.</summary>
 /// <param name="isStudent">Lena at a university instead of Anna at a school.</param>
 internal sealed class TestPlace(bool isStudent = false) : IDisposable
 {
-    private readonly string _root = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "matstudy-client-" + Guid.NewGuid().ToString("N"))).FullName;
+    private readonly TestFolder _folder = new();
 
     public FakeStudy Server { get; } = new(isStudent);
     public Clock Time { get; } = new();
 
-    public MatStudyApp Start() => new(new AppPaths(_root) { IsSeparate = true }, "0.1.0", new Borrowed(Server), Time);
+    public MatStudyApp Start() => new(new AppPaths(_folder.Path) { IsSeparate = true }, "0.1.0", new Borrowed(Server), Time);
 
     public async Task<MatStudyApp> ConnectAsync()
     {
@@ -30,14 +45,7 @@ internal sealed class TestPlace(bool isStudent = false) : IDisposable
         Assert.True(isSo());
     }
 
-    public void Dispose()
-    {
-        for (var round = 0; ; round++)
-        {
-            try { Directory.Delete(_root, recursive: true); return; }
-            catch (IOException) when (round < 20) { Thread.Sleep(50); }
-        }
-    }
+    public void Dispose() => _folder.Dispose();
 
     /// <summary>The app disposes of its handler; the server is still wanted for the next start.</summary>
     private sealed class Borrowed(HttpMessageHandler server) : DelegatingHandler(server)

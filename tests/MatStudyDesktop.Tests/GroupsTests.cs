@@ -36,7 +36,7 @@ public sealed class GroupsTests : WindowTest
         await PressAsync(window, isGerman ? "Einladen" : "Invite");
         await Says(window, isGerman ? "Offene Einladungen" : "Open invitations");
         await Shot(window, "35-invite");
-        (window.Width, window.Height) = (860, 560);
+        Narrow(window);
         await Shot(window, "36-invite-narrow");
         OpenGroup(window);
         await Says(window, "Ben");
@@ -54,7 +54,7 @@ public sealed class GroupsTests : WindowTest
         await Shot(window, "39-group-new");
         await PressAsync(window, "Speichern");
         await Says(window, "Bitte dieses Feld ausfüllen.");
-        (await DayTests.FindAsync<TextBox>(window, "Name")).Text = "Chor";
+        (await FindAsync<TextBox>(window, "Name")).Text = "Chor";
         await PressAsync(window, "Speichern");
         await Until(() => window.Current is GroupPage && Texts(window).Contains("Anna (du)"));
         await PressAsync(window, "Bearbeiten");
@@ -64,7 +64,7 @@ public sealed class GroupsTests : WindowTest
         await Until(() => window.Current is GroupPage && app.Study.Me!.Groups.Any(group => group.Name == "Schulchor"));
         await PressAsync(window, "Bearbeiten");
         await PressAsync(window, "Gruppe löschen");
-        await DayTests.AnswerAsync(window, "Löschen");
+        await AnswerAsync(window, "Löschen");
         await Until(() => window.Current is GroupsPage && app.Study.Me!.Groups.Count == 1);
         Assert.Contains(place.Server.Asked, item => item.Method == "DELETE" && item.Path.StartsWith("groups/", StringComparison.Ordinal));
     });
@@ -74,18 +74,18 @@ public sealed class GroupsTests : WindowTest
     {
         OpenGroup(window);
         await PressAsync(window, "Gruppe verlassen");
-        await DayTests.AnswerAsync(window, "Verlassen");
+        await AnswerAsync(window, "Verlassen");
         await Says(window, "Mach zuerst jemand anderen zum Verwalter.");
         await PressAsync(window, "Ben, Mitglied");
-        (await DayTests.FindAsync<Choice<Role>>(window, "Rolle")).Choose(Role.Admin);
+        (await FindAsync<Choice<Role>>(window, "Rolle")).Choose(Role.Admin);
         await Says(window, "Lädt auch ein und entfernt.");
         await PressAsync(window, "Speichern");
-        await PressAsync(window, "Mia, Liest mit");
+        await PressAsync(window, "Mia, Leser");
         await PressAsync(window, "Mia entfernen");
-        await DayTests.AnswerAsync(window, "Entfernen");
+        await AnswerAsync(window, "Entfernen");
         await Until(() => window.Current is GroupPage && Texts(window).Contains("Ben") && !Texts(window).Contains("Mia"));
         await PressAsync(window, "Gruppe verlassen");
-        await DayTests.AnswerAsync(window, "Verlassen");
+        await AnswerAsync(window, "Verlassen");
         await Until(() => window.Current is GroupsPage && app.Study.Me!.Groups.Count == 0);
         await Says(window, "Noch keine Klasse oder Gruppe");
         await Shot(window, "40-groups-empty");
@@ -108,14 +108,14 @@ public sealed class GroupsTests : WindowTest
     public Task A_link_is_made_and_withdrawn() => Run("de", async (place, app, window) =>
     {
         window.Open(Place.Groups, () => new InvitePage(window, app.Study.Me!.Groups[0], () => window.Go(Place.Groups)));
-        (await DayTests.FindAsync<Choice<int>>(window, "Für")).Choose(1);
+        (await FindAsync<Choice<int>>(window, "Für")).Choose(1);
         await PressAsync(window, "Link erstellen");
         await Says(window, "Der Link ist fertig");
         await Shot(window, "41-invite-made");
         Assert.Equal("{\"role\":\"member\",\"maxUses\":1}", place.Server.Asked.Last(item => item.Method == "POST").Body);
         Assert.Equal(2, place.Server.Rows("invites").Count);
         await PressAsync(window, "Einladung zurückziehen");
-        await DayTests.AnswerAsync(window, "Zurückziehen");
+        await AnswerAsync(window, "Zurückziehen");
         await Says(window, "Neuer Link");
         Assert.Single(place.Server.Rows("invites"));
     });
@@ -165,6 +165,6 @@ public sealed class GroupsTests : WindowTest
         window.Go(Place.Groups);
         await Says(window, "Lerngruppe Statistik");
         window.Current!.New();
-        Assert.Equal("z. B. Lerngruppe Mathe", (await DayTests.FindAsync<TextBox>(window, "Name")).Watermark);
+        Assert.Equal("z. B. Lerngruppe Mathe", (await FindAsync<TextBox>(window, "Name")).Watermark);
     }, isStudent: true);
 }

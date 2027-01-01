@@ -16,7 +16,6 @@ public sealed class CardsTests : WindowTest
     private const string Anna = "Englisch Unit 4";
 
     private static Deck DeckOf(MatStudyApp app, long id) => app.Study.Kept(app.Study.Decks())!.First(deck => deck.Id == id);
-    private static void Small(MainWindow window) => (window.Width, window.Height) = (window.MinWidth, window.MinHeight);
     private static void Press(MainWindow window, Key key, RawInputModifiers modifiers = RawInputModifiers.None) => window.KeyPress(key, modifiers, PhysicalKey.None, null);
     private static List<string> Pressable(Window window) => [.. window.GetVisualDescendants().OfType<Button>().Where(button => button.IsEffectivelyVisible).Select(Name).OfType<string>()];
     private static IEnumerable<(string Method, string Path, string Body)> Changes(TestPlace place) => place.Server.Asked.Where(one => one.Method != "GET" && !one.Path.StartsWith("device", StringComparison.Ordinal));
@@ -47,7 +46,7 @@ public sealed class CardsTests : WindowTest
             Press(window, Key.Space);
             await Shot(window, "60-learn-open");
         }
-        Small(window);
+        Narrow(window);
         window.Go(Place.Cards);
         await Says(window, Anna);
         await Shot(window, "50-narrow-decks");
@@ -120,7 +119,7 @@ public sealed class CardsTests : WindowTest
         await PressAsync(window, "Zurück");
         await Says(window, "10 Karten für heute");
         Assert.Equal(1, app.Study.AfterAnswers([DeckOf(app, 1)])[0].Due);
-        Assert.Equal(1, app.Study.CardsDue);
+        Assert.Equal(1, app.Study.KeptRound()!.Counts is var left ? left.Due + left.Learning : 0);
         place.Server.IsAway = false;
         await app.Study.RefreshAsync();
         await Until(() => app.Answers.Answers.Count == 0);
@@ -162,7 +161,7 @@ public sealed class CardsTests : WindowTest
         await Says(window, "Mitternachtsformel: $x = \\frac{-b}{2a}$");
         Press(window, Key.Space);
         await Shot(window, "64-learn-long");
-        Small(window);
+        Narrow(window);
         await Shot(window, "64-narrow-learn-long");
     }, before: server =>
     {
@@ -196,8 +195,7 @@ public sealed class CardsTests : WindowTest
         Assert.Equal(exams.Chosen, made.Id("exam"));
         window.Open(Place.Cards, () => new DeckForm(window, new Deck(made.Id("id")!.Value, "Vokabeln", null, null, null, 0, 0, 0, true, null, true), () => { }));
         await PressAsync(window, "Stapel löschen");
-        await Until(() => window.OwnedWindows.Count == 1);
-        await PressAsync(window.OwnedWindows[0], "Löschen");
+        await AnswerAsync(window, "Löschen");
         await Until(() => window.Current is DecksPage);
         Assert.DoesNotContain(made, place.Server.Rows("decks"));
     });
@@ -238,13 +236,11 @@ public sealed class CardsTests : WindowTest
         await PressAsync(window, "Nicht mehr lernen");
         await PressAsync(window, "Mitlernen");
         await PressAsync(window, "Eigene Kopie");
-        await Until(() => window.OwnedWindows.Count == 1);
-        await PressAsync(window.OwnedWindows[0], "Kopie anlegen");
+        await AnswerAsync(window, "Kopie anlegen");
         await PressAsync(window, "Bearbeiten");
         window.Open(Place.Cards, () => new DeckPage(window, 3, () => { }));
         await PressAsync(window, "Aus der Gruppe nehmen");
-        await Until(() => window.OwnedWindows.Count == 1);
-        await PressAsync(window.OwnedWindows[0], "Herausnehmen");
+        await AnswerAsync(window, "Herausnehmen");
         await Until(() => window.Current is DecksPage);
         Assert.Null(place.Server.Find("decks", 3));
         Assert.Equal(["decks/3/learn", "decks/3/learn", "decks/3/learn", "decks/3/keep", "decks/3/unshare"], Changes(place).Select(one => one.Path));
@@ -261,6 +257,7 @@ public sealed class CardsTests : WindowTest
         window.Current!.New();
         await Says(window, "Neue Karte");
         List<TextBox> Sides() => [.. Boxes(window).Where(box => box.AcceptsReturn)];
+        await Until(() => Sides()[0].IsFocused);
         Sides()[0].Text = "flood";
         await PressAsync(window, "Speichern und weiter");
         await Says(window, "Bitte dieses Feld ausfüllen.");
@@ -275,8 +272,7 @@ public sealed class CardsTests : WindowTest
 
         await PressAsync(window, "flood: Flut");
         await PressAsync(window, "Karte löschen");
-        await Until(() => window.OwnedWindows.Count == 1);
-        await PressAsync(window.OwnedWindows[0], "Löschen");
+        await AnswerAsync(window, "Löschen");
         await Says(window, "storm");
         Assert.Equal(15, place.Server.Rows("cards").Count(card => card.Id("deck") == 1));
     });

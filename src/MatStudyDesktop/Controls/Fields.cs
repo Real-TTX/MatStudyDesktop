@@ -1,3 +1,4 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -5,6 +6,7 @@ using Avalonia.Layout;
 using MatDesktop;
 using MatStudyDesktop.Core.Business;
 using MatStudyDesktop.Core.Models;
+using MatStudyDesktop.Pages;
 
 namespace MatStudyDesktop.Controls;
 
@@ -28,16 +30,38 @@ internal sealed class Choice<T> : ComboBox
 }
 
 /// <summary>The choices several forms have.</summary>
-internal static class Choices
+internal static class CommonChoices
 {
     /// <param name="none">The words for no subject; null = one has to be chosen.</param>
-    public static Choice<long?> Subject(IReadOnlyList<Subject> subjects, long? chosen, string? none) =>
-        new(Words.Subject, [.. none is null ? [] : new (long?, string)[] { (null, none) }, .. subjects.Select(subject => ((long?)subject.Id, subject.Name))], chosen);
+    /// <param name="own">The subject of the entry: one of an earlier term stays in the list.</param>
+    public static Choice<long?> Subject(IReadOnlyList<Subject> subjects, long? chosen, string? none, SubjectName? own = null)
+    {
+        List<(long?, string)> entries = [.. none is null ? [] : new (long?, string)[] { (null, none) }, .. subjects.Select(subject => ((long?)subject.Id, subject.Name))];
+        if (own is { Id: { } id } && subjects.All(subject => subject.Id != id)) entries.Add((id, own.Name));
+        return new(Words.Subject, entries, chosen);
+    }
+
+    /// <summary>The words where an entry needs no subject.</summary>
+    public static string None => T("Keins", "None");
 
     /// <summary>With which group something is shared; only those the person may share with.</summary>
     /// <param name="chosen">A group the person may not share with any more stays in the list.</param>
     public static Choice<long?> Group(Study study, long? chosen) => new(T("Teilen mit", "Share with"),
         [(null, T("Niemandem", "Nobody")), .. (study.Me?.Groups ?? []).Where(group => group.CanShare || group.Id == chosen).Select(group => ((long?)group.Id, group.Name))], chosen);
+}
+
+/// <summary>What a person has typed: words, and numbers as "1,5" or "1.5".</summary>
+internal static class Typed
+{
+    /// <returns>null for an empty field.</returns>
+    public static string? Filled(TextBox box) => box.Text?.Trim() is { Length: > 0 } text ? text : null;
+
+    /// <returns>null for an empty field.</returns>
+    public static decimal? Number(TextBox box, string field) => Filled(box) is not { } typed ? null
+        : decimal.TryParse(typed.Replace(',', '.'), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var number) ? number : throw new FormException(field, T("Bitte eine Zahl eingeben.", "Please enter a number."));
+
+    public static int? Whole(TextBox box, string field) => Number(box, field) is not { } number ? null : number == Math.Floor(number) && number < 10000 ? (int)number : throw new FormException(field, T("Bitte eine ganze Zahl eingeben.", "Please enter a whole number."));
+    public static string Text(decimal? number) => number?.ToString("0.##", Culture) ?? "";
 }
 
 /// <summary>A time of the day, typed or chosen in half hours; empty is none.</summary>
@@ -98,12 +122,10 @@ internal sealed class RuleField : StackPanel
             // A weekly series begins on the day it starts on.
             if (_unit.Chosen == RuleUnit.Weekly && _dayButtons.Values.All(button => button.IsChecked != true)) _dayButtons[_start.DayOfWeek].IsChecked = true;
             Show();
-            Changed?.Invoke();
         };
+        _every.ValueChanged += (_, _) => Show();
         Show();
     }
-
-    public event Action? Changed;
 
     /// <summary>The day it starts on is another one.</summary>
     public void Starts(DateOnly day)
@@ -122,7 +144,12 @@ internal sealed class RuleField : StackPanel
     {
         var unit = _unit.Chosen;
         _more.IsVisible = unit is not null;
-        _unitWords.Text = unit switch { RuleUnit.Daily => T("Tage", "days"), RuleUnit.Weekly => T("Wochen", "weeks"), RuleUnit.Monthly => T("Monate", "months"), RuleUnit.Yearly => T("Jahre", "years"), _ => null };
+        var isOne = (_every.Value ?? 1) == 1;
+        _unitWords.Text = unit switch
+        {
+            RuleUnit.Daily => isOne ? T("Tag", "day") : T("Tage", "days"), RuleUnit.Weekly => isOne ? T("Woche", "week") : T("Wochen", "weeks"), RuleUnit.Monthly => isOne ? T("Monat", "month") : T("Monate", "months"),
+            RuleUnit.Yearly => isOne ? T("Jahr", "year") : T("Jahre", "years"), _ => null
+        };
         (_daysField.IsVisible, _monthField.IsVisible) = (unit == RuleUnit.Weekly, unit == RuleUnit.Monthly);
     }
 

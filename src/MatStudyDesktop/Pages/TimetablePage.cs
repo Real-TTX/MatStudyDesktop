@@ -1,7 +1,5 @@
-using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
-using Avalonia.Media;
 using MatDesktop;
 using MatStudyDesktop.Controls;
 using MatStudyDesktop.Core.Models;
@@ -12,7 +10,7 @@ namespace MatStudyDesktop.Pages;
 internal sealed class TimetablePage : Page
 {
     private readonly ContentControl _week = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
-    private readonly TextBlock _dates = new() { VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeight.SemiBold, Margin = new Thickness(10, 0, 4, 0) };
+    private readonly TextBlock _dates = Ui.WayWords();
     private readonly ContentControl _letter = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly StackPanel _ways;
     private readonly Button _today, _add;
@@ -22,12 +20,8 @@ internal sealed class TimetablePage : Page
 
     public TimetablePage(MainWindow window) : base(window, T("Stundenplan", "Timetable"))
     {
-        _today = Ui.Button("calendar-today", T("Heute", "Today"), () => Turn(Words.Today));
-        _ways = new StackPanel
-        {
-            Orientation = Orientation.Horizontal, Spacing = 6,
-            Children = { Ui.Icon("chevron-left", T("Vorherige Woche", "Previous week"), () => Turn(Monday.AddDays(-7))), _today, Ui.Icon("chevron-right", T("Nächste Woche", "Next week"), () => Turn(Monday.AddDays(7))), _dates, _letter }
-        };
+        _today = Ui.Today(() => Turn(Words.Today));
+        _ways = Ui.Ways(T("Vorherige Woche", "Previous week"), T("Nächste Woche", "Next week"), by => Turn(Monday.AddDays(7 * by)), _today, _dates, _letter);
         _add = Ui.Button("plus", LessonWords.Add, New, isPrimary: true);
         var more = Ui.Icon("more-vertical", T("Mehr", "More"), () => { });
         more.Flyout = new MatFreshMenu(More) { Placement = PlacementMode.BottomEdgeAlignedRight };
@@ -115,7 +109,7 @@ internal sealed class TimetablePage : Page
     /// <summary>Which week it is, its letter, and whether there are lessons in it at all.</summary>
     private void Head(DateOnly last, string? letter)
     {
-        _dates.Text = $"{Words.Brief(Monday)} – {Words.Brief(last)}" + (last.Year == Words.Today.Year ? "" : " " + last.Year.ToString(Culture));
+        _dates.Text = Words.Days(Monday, last);
         _letter.Content = letter is null ? null : new MatStatePill(F("Woche {0}", "Week {0}", letter), "repeat", MatTone.Accent);
         _today.IsVisible = Words.Today >= Lectures.From && Words.Today <= Lectures.To;
         Frame.Subtitle = last >= Lectures.From && Monday <= Lectures.To ? null : LessonWords.Outside(Lectures.From, Lectures.To);

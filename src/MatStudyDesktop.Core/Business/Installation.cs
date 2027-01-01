@@ -92,7 +92,7 @@ public sealed class Installation(InstallPlaces places, string version, Func<bool
     private void Link(string path)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        ShellLink.Write(path, Executable, places.ProgramFolder, T("Kalender, Listen und Pinnwand der Familie", "Calendar, lists and board of the study"), Executable);
+        ShellLink.Write(path, Executable, places.ProgramFolder, T("Stundenplan, Hausaufgaben, Noten und Karteikarten", "Timetable, homework, grades and flashcards"), Executable);
     }
 
     /// <summary>Asks the running MatStudy to end and only then ends it by force.</summary>

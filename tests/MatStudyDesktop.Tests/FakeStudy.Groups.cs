@@ -48,7 +48,6 @@ internal sealed partial class FakeStudy
             Rows("invites").RemoveAll(invite => invite.Id("group") == call.Id(1));
             return Nothing;
         });
-        On("GET", "groups/*/members/*/timetable", call => MemberPlans.TryGetValue($"{call.Id(1)}/{call.Id(3)}", out var days) ? Json(days.Where(day => day.Day("date") >= call.Day("from") && day.Day("date") <= call.Day("to"))) : Missing);
 
         On("GET", "groups/*/invites", call => ForAdmin(call, _ => Json(Rows("invites").Where(invite => invite.Id("group") == call.Id(1)))));
         On("POST", "groups/*/invites", call => ForAdmin(call, _ =>
@@ -81,7 +80,6 @@ internal sealed partial class FakeStudy
         MembersOf(group).First(member => member.Flag("isMe"))["role"] = role;
     }
 
-    private JsonObject? GroupOf(long id) => Groups.FirstOrDefault(group => group.Id("id") == id);
     private IReadOnlyList<JsonObject> MembersOf(long id) => Rows("groups").Find(row => row["group"]!.AsObject().Id("id") == id)?.Objects("members") ?? [];
     private bool IsLastAdmin(long group, JsonObject member) => member.Text("role") == "admin" && MembersOf(group).Count(one => one.Text("role") == "admin") == 1;
     private HttpResponseMessage ForAdmin(Call call, Func<JsonObject, HttpResponseMessage> work) => GroupOf(call.Id(1)) is not { } group ? Missing : group.Text("role") == "admin" ? work(group) : Forbidden;

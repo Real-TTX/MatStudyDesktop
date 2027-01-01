@@ -21,32 +21,24 @@ internal sealed class HomeworkForm : WorkPage
     private readonly DateOnly? _due;
     /// <summary>Sent twice, it is still one entry.</summary>
     private readonly Guid _key = Guid.NewGuid();
-    private bool _isShown;
 
     public HomeworkForm(MainWindow window, Homework? item, Action back, long? subject = null, DateOnly? due = null) : base(window, TitleOf(item))
     {
         (_item, _back, _subject, _due) = (item, back, subject, due);
-        Frame.SetFooter(new MatActionBar { Children = { Back(back) } });
+        Foot(back);
     }
 
-    private static string TitleOf(Homework? item) => item is null ? Words.Pick(T("Neue Hausaufgabe", "New homework"), T("Neue Aufgabe", "New assignment")) : Words.Pick(T("Hausaufgabe bearbeiten", "Edit homework"), T("Aufgabe bearbeiten", "Edit assignment"));
+    private static string TitleOf(Homework? item) => item is null ? Words.NewHomework : Words.Pick(T("Hausaufgabe bearbeiten", "Edit homework"), T("Aufgabe bearbeiten", "Edit assignment"));
 
-    // Once it is shown it belongs to whoever types in it.
-    public override Task LoadAsync() => _isShown ? Task.CompletedTask : TryAsync(async () =>
-    {
-        var subjects = await KnownAsync(Subjects);
-        var days = Study.Has("timetable") ? await KnownAsync(Study.Timetable(Words.Today, Words.Today.AddDays(60))) : [];
-        if (_isShown) return;
-        _isShown = true;
-        Edit(subjects, [.. days.SelectMany(day => day.Lessons).Where(slot => slot.TakesPlace)]);
-    }, isAsking: true);
+    public override Task LoadAsync() => OnceAsync(async () => (Subjects: await KnownAsync(Subjects), Days: Study.Has("timetable") ? await KnownAsync(Study.Timetable(Words.Today, Words.Today.AddDays(60))) : []),
+        known => Edit(known.Subjects, [.. known.Days.SelectMany(day => day.Lessons).Where(slot => slot.TakesPlace)]));
 
     private void Edit(List<Subject> subjects, List<Slot> lessons)
     {
         // The lesson that is on, or the last one of today: there it was given.
         var now = TimeOnly.FromDateTime(Words.Now);
         var running = lessons.LastOrDefault(slot => slot.Date == Words.Today && slot.Start <= now)?.Subject.Id;
-        var subject = SubjectChoice(subjects, _item?.Subject, _item is null ? _subject ?? running : _item.Subject?.Id);
+        var subject = CommonChoices.Subject(subjects, _item is null ? _subject ?? running : _item.Subject?.Id, CommonChoices.None, _item?.Subject);
         var text = new TextBox { Text = _item?.Text ?? "", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 62, MaxLength = 500 };
         var notes = new TextBox { Text = _item?.Notes ?? "", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 120, MaxHeight = 320, MaxLength = 5000 };
         var photos = new PhotoField(Window, Study, _item?.Photos ?? [], MostPhotos, "photos", Run);
@@ -89,9 +81,8 @@ internal sealed class HomeworkForm : WorkPage
         var left = new StackPanel { Spacing = 16, Children = { Fields.Add("text", T("Was ist zu tun?", "What do you have to do?"), text), MatFormFields.Pair(Fields.Add("subject", Words.Subject, subject), due), dateAndTime } };
         if (share is not null) left.Children.Add(Fields.Add("group", T("Teilen mit", "Share with"), share));
         var right = new StackPanel { Spacing = 16, Children = { Fields.Add("notes", T("Notizen", "Notes"), notes), Fields.Add("photos", T("Fotos", "Photos"), photos) } };
-        var page = new Border { Background = Brushes.Transparent, Child = Wide(new SideBySide(left, right, gap: 32)) };
-        photos.TakeDropsOn(page);
-        Frame.Body = page;
+        photos.TakeDropsOn(Frame);
+        Scroll(new SideBySide(left, right, gap: 32), Wide);
 
         Task SaveAsync()
         {
@@ -101,7 +92,7 @@ internal sealed class HomeworkForm : WorkPage
         }
         // From reading it somebody came here; once it is deleted there is nothing to read.
         Frame.SetFooter(MatPage.FormActions(Save(SaveAsync, _back), Back(_back), _item is null ? null : Delete(Words.Pick(T("Hausaufgabe löschen", "Delete homework"), T("Aufgabe löschen", "Delete assignment")), DeleteQuestion(_item.Shared), () => Study.DeleteHomeworkAsync(_item.Id, Left), () => Window.Go(Place.Homework))));
-        if (_item is null) Ui.Post(() => text.Focus());
+        if (_item is null) Begin(text);
     }
 }
 
@@ -114,7 +105,7 @@ internal sealed class HomeworkView : WorkPage
     public HomeworkView(MainWindow window, long id, Action back) : base(window, Words.Pick(T("Hausaufgabe", "Homework"), T("Aufgabe", "Assignment")))
     {
         (_id, _back) = (id, back);
-        Frame.SetFooter(new MatActionBar { Children = { Back(back) } });
+        Foot(back);
     }
 
     public override Task LoadAsync() => ShowAsync(Study.OneHomework(_id), Show);
@@ -132,18 +123,18 @@ internal sealed class HomeworkView : WorkPage
             words.Children.Insert(0, (item.Done ? new MatStatePill(T("Erledigt", "Done"), "check", MatTone.Success) : isLate ? new MatStatePill(T("Überfällig", "Overdue"), "alert", MatTone.Danger) : new MatStatePill(Words.Day(item.Due!.Value), "clock", MatTone.Warning)).AtLeft());
         var left = new StackPanel { Spacing = 16, Children = { Ui.Card(words) } };
         if (item.Photos.Count > 0) left.Children.Add(Pictures(item));
-        Frame.Body = Wide(new SideBySide(left, Facts(facts), share: 0.6, gap: 16));
+        Scroll(new SideBySide(left, Facts(facts), share: 0.6), Wide);
 
-        List<Button> more = item.CanEdit ? [Ui.Button("edit", T("Bearbeiten", "Edit"), () => Window.Open(Place.Homework, () => new HomeworkForm(Window, item, Here)))] : [];
+        List<Button?> more = item.CanEdit ? [Ui.Button("edit", T("Bearbeiten", "Edit"), () => Window.Open(Place.Homework, () => new HomeworkForm(Window, item, Here)))] : [];
         more.AddRange(ShareButtons(item.Shared, item.CanEdit, () => Study.UnshareHomeworkAsync(_id, Left), () => Study.HideHomeworkAsync(_id, Left), _back));
-        var check = Ui.Button(item.Done ? "undo" : "check", item.Done ? T("Wieder öffnen", "Open again") : T("Erledigt", "Done"), () => Run(async () => Show(await Study.CheckHomeworkAsync(_id, !item.Done, Left))), isPrimary: !item.Done);
-        Frame.SetFooter(MatPage.FormActions(check, Back(_back), null, [.. more]));
+        var check = Ui.Button(item.Done ? "undo" : "check", item.Done ? T("Wieder öffnen", "Open again") : T("Erledigt", "Done"), () => Run(async () => Show(await Study.CheckHomeworkAsync(_id, !item.Done))), isPrimary: !item.Done);
+        Frame.SetFooter(MatPage.FormActions(check, Back(_back), null, [.. more.OfType<Button>()]));
     }
 
     /// <summary>A single photo keeps its shape, several stand beside each other.</summary>
     private Control Pictures(Homework item)
     {
-        var grid = new CardGrid(200, 12);
+        var grid = new CardGrid(200);
         foreach (var (photo, at) in item.Photos.Select((photo, at) => (photo, at)))
         {
             var view = new PhotoView(Study, photo.Id, item.Photos.Count == 1 ? 1000 : 600, F("Foto {0}", "Photo {0}", at + 1));
@@ -181,8 +172,8 @@ internal sealed class HomeworkPhotoPage : Page
             Frame.AddHeaderButton(Ui.Icon("chevron-right", T("Nächstes Foto", "Next photo"), () => Turn(1)));
         }
         Frame.Body = _view;
-        Frame.SetFooter(new MatActionBar { Children = { Back(back), Ui.Button("save", T("Speichern unter …", "Save as …"), () => Run(KeepAsync)) } });
-        AttachedToVisualTree += (_, _) => Ui.Post(() => _view.Focus());
+        Foot(back, Ui.Button("save", T("Speichern unter …", "Save as …"), () => Run(KeepAsync)));
+        Begin(_view);
         Turn(0);
     }
 
@@ -222,6 +213,7 @@ internal sealed class HomeworkDayPage : WorkPage
 {
     private readonly Action _back;
     private readonly MatDateField _date = new(T("Tag", "Day"));
+    private readonly TextBlock _weekday = Ui.WayWords();
     private readonly ToggleSwitch _share = new() { IsChecked = true };
     /// <summary>What is typed stays when somebody looks at another day.</summary>
     private readonly Dictionary<long, TextBox> _texts = [];
@@ -233,8 +225,7 @@ internal sealed class HomeworkDayPage : WorkPage
     {
         (_day, _back) = (day, back);
         _date.Chosen += value => Go((value ?? Words.Today).DayNumber - _day.DayNumber);
-        var tools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { Ui.Icon("chevron-left", T("Tag davor", "Day before"), () => Go(-1)), _date, Ui.Icon("chevron-right", T("Tag danach", "Day after"), () => Go(1)), Ui.Button("calendar-today", T("Heute", "Today"), () => Go(Words.Today.DayNumber - _day.DayNumber)) } };
-        Frame.SetToolbar(tools);
+        Frame.SetToolbar(Ui.Ways(T("Tag davor", "Day before"), T("Tag danach", "Day after"), Go, Ui.Today(() => Go(Words.Today.DayNumber - _day.DayNumber)), _date, _weekday));
         _save = Save(SaveAsync, back);
         Frame.SetFooter(MatPage.FormActions(_save, Back(back)));
         Mark();
@@ -251,7 +242,7 @@ internal sealed class HomeworkDayPage : WorkPage
     private void Mark()
     {
         _date.Show(_day);
-        Frame.Subtitle = Words.LongDay(_day);
+        _weekday.Text = Culture.DateTimeFormat.GetDayName(_day.DayOfWeek);
     }
 
     public override Task LoadAsync() => TryAsync(async () =>
@@ -279,7 +270,7 @@ internal sealed class HomeworkDayPage : WorkPage
             Frame.Body = new MatEmptyState("sun", Words.Pick(T("An diesem Tag ist kein Unterricht", "No lessons on this day"), T("An diesem Tag ist keine Veranstaltung", "No classes on this day")), today.Free ?? "");
             return;
         }
-        var cards = new CardGrid(320, 16, 3);
+        var cards = new CardGrid(320, 3);
         foreach (var subject in given)
         {
             if (!_texts.TryGetValue(subject.Id, out var text)) _texts[subject.Id] = text = new TextBox { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 62, MaxLength = 500 }.Named(subject.Name);
@@ -294,7 +285,7 @@ internal sealed class HomeworkDayPage : WorkPage
             (_share.Parent as MatSettingRow)?.ClearValue(ContentControl.ContentProperty);
             page.Children.Add(MatFormFields.SwitchRow(F("Mit {0} teilen", "Share with {0}", Words.Names(groups.Select(group => group.Name))), null, _share, isLast: true));
         }
-        Frame.Body = Wide(page);
+        Scroll(page, Wide);
     }
 
     private static TextBlock Heading(string name)

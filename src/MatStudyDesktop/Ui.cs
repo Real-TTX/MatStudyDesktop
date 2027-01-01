@@ -107,15 +107,38 @@ internal static class Ui
         return button;
     }
 
+    /// <summary>Filled with the colour of a subject or a group; without one with that of the program, which is another one in the dark.</summary>
+    public static T Filled<T>(this T control, AvaloniaProperty property, string? hex) where T : Control
+    {
+        if (!Color.TryParse(hex, out _)) return control.Use(property, "Mat.Accent");
+        control.SetValue(property, Colour(hex));
+        return control;
+    }
+
     /// <summary>The colour of a subject or a group; they are data and the same in both appearances, white is readable on each.</summary>
     public static IBrush Colour(string? hex, double opacity = 1) => new Avalonia.Media.Immutable.ImmutableSolidColorBrush(Color.TryParse(hex, out var colour) ? colour : Color.Parse(App.Accent), opacity);
 
-    /// <summary>A line of a list: icon, two lines of text, something at the end.</summary>
-    public static Grid Row(Control lead, string title, string detail, Control? end = null, bool wraps = false)
+    /// <summary>The way through days, weeks or months: back, today, forward, and what stands beside it.</summary>
+    public static StackPanel Ways(string back, string on, Action<int> move, Button today, params Control[] more)
     {
-        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 2, Children = { Text(title, wraps: false) } };
-        if (detail.Length > 0) text.Children.Add(Text(detail, "MatText.Muted", wraps));
-        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Margin = new Thickness(0, 9), Children = { lead, text } };
+        var ways = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { Icon("chevron-left", back, () => move(-1)), today, Icon("chevron-right", on, () => move(1)) } };
+        ways.Children.AddRange(more);
+        return ways;
+    }
+
+    /// <summary>Which days these are, beside the ways.</summary>
+    public static TextBlock WayWords() => new() { VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeight.SemiBold, Margin = new Thickness(10, 0, 4, 0) };
+
+    public static Button Today(Action go) => Button("calendar-today", T("Heute", "Today"), go);
+
+    /// <summary>A line of a list: icon, two lines of text, something at the end.</summary>
+    public static Grid Row(Control lead, string title, string detail, Control? end = null)
+    {
+        var first = Text(title, wraps: false).Use(TextBlock.ForegroundProperty, "Mat.Text");
+        first.FontWeight = FontWeight.Medium;
+        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Spacing = 2, Children = { first } };
+        if (detail.Length > 0) text.Children.Add(Text(detail, "MatText.Muted", wraps: false));
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Children = { lead, text } };
         // Margins, not ColumnSpacing: with it a long text makes the grid wider than its place.
         text.Margin = new Thickness(14, 0);
         lead.VerticalAlignment = VerticalAlignment.Center;

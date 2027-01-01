@@ -4,15 +4,9 @@ using Avalonia.Controls;
 namespace MatStudyDesktop.Controls;
 
 /// <summary>Cards of one width beside each other, as many as fit; a row is as high as its highest card.</summary>
-/// <param name="allowed">Only so many columns, the most first: a week is not broken before its last day.</param>
-internal sealed class CardGrid(double smallest, double gap = 14, int most = 12, int[]? allowed = null) : Panel
+internal sealed class CardGrid(double smallest, int most = 12, double gap = 16) : Panel
 {
-    private int Columns(double width)
-    {
-        if (double.IsInfinity(width)) return Math.Max(1, Math.Min(most, Children.Count));
-        var fit = Math.Clamp((int)((width + gap) / (smallest + gap)), 1, most);
-        return allowed is null ? fit : allowed.FirstOrDefault(columns => columns <= fit, allowed[^1]);
-    }
+    private int Columns(double width) => double.IsInfinity(width) ? Math.Max(1, Math.Min(most, Children.Count)) : Math.Clamp((int)((width + gap) / (smallest + gap)), 1, most);
 
     protected override Size MeasureOverride(Size available)
     {
@@ -45,7 +39,7 @@ internal sealed class CardGrid(double smallest, double gap = 14, int most = 12, 
 }
 
 /// <summary>Two columns, and in a narrow window one below the other.</summary>
-internal sealed class SideBySide(Control left, Control right, double smallest = 720, double share = 0.5, double gap = 20) : Panel
+internal sealed class SideBySide(Control left, Control right, double smallest = 720, double share = 0.5, double gap = 16) : Panel
 {
     private bool _isIn;
 
@@ -81,7 +75,7 @@ internal sealed class FittingLines : Panel
 
     public FittingLines(IReadOnlyList<Control> lines)
     {
-        (_lines, _rest) = (lines, Ui.Text("", "MatText.Faint", wraps: false));
+        (_lines, _rest) = (lines, Ui.Text("", "MatText.Muted", wraps: false));
         _rest.Margin = new Thickness(5, 0);
         Children.AddRange(lines);
         Children.Add(_rest);

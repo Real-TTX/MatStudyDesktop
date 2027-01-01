@@ -97,7 +97,7 @@ internal sealed partial class FakeStudy
         var term = old ?? new JsonObject { ["id"] = New() };
         var hasLetters = json.Int("weeks") > 1;
         // The letter belongs to a week: without a new one both stay.
-        var monday = json.Int("thisWeek") is null && old?.Text("weekMonday") is { } known ? known : Text(Today.AddDays(-(((int)Today.DayOfWeek + 6) % 7)));
+        var monday = json.Int("thisWeek") is null && old?.Text("weekMonday") is { } known ? known : Text(MondayOf(Today));
         JsonNode? letter = hasLetters ? json.Int("thisWeek") ?? old?.Int("thisWeek") ?? 1 : null;
         term.With(json.Fields("name", "start", "end", "lecturesFrom", "lecturesTo", "scale", "tendency", "weeks", "skipFree"));
         (term["thisWeek"], term["weekMonday"]) = (letter, hasLetters ? monday : null);
@@ -134,6 +134,16 @@ internal sealed partial class FakeStudy
         subject["categories"] = IsUniversity ? new JsonArray() : new JsonArray([.. new[] { "Schriftlich", "Mündlich" }.Select(part => new JsonObject { ["id"] = New(), ["name"] = part, ["weight"] = 1 })]);
         Rows("subjects").Add(subject);
         return subject;
+    }
+
+    /// <summary>A term before this one with other grades and one subject, Astronomie.</summary>
+    /// <returns>Its id.</returns>
+    public long AddEarlierTerm()
+    {
+        var term = Rows("terms")[0].DeepClone().AsObject().With(new JsonObject { ["id"] = New(), ["name"] = "2. Halbjahr 8b", ["start"] = "2026-02-01", ["end"] = "2026-07-31", ["scale"] = "points15", ["running"] = false });
+        Rows("terms").Insert(0, term);
+        AddSubject(new JsonObject { ["name"] = "Astronomie" }, term.Id("id")!.Value);
+        return term.Id("id")!.Value;
     }
 
     /// <summary>The subject in everything that names it.</summary>

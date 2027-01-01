@@ -56,6 +56,8 @@ internal sealed class ExamsPage : WorkPage
     {
         if (_coming is not { } coming || !_past.ContainsKey(1)) return;
         var past = _past.OrderBy(page => page.Key).SelectMany(page => page.Value).ToList();
+        // The button of the empty page is the only one then.
+        Frame.ShowTools(coming.Count + past.Count > 0 || Subject is not null);
         if (coming.Count + past.Count == 0)
         {
             Frame.Body = Subject is null
@@ -77,10 +79,8 @@ internal sealed class ExamsPage : WorkPage
                 _pages++;
                 Run(ShowListsAsync);
             }).AtLeft());
-        var offset = (Frame.Body as ScrollViewer)?.Offset ?? default;
-        var body = past.Count > 0 ? Wide(new SideBySide(left, right, share: 0.56, gap: 16)) : Wide(left, 760);
-        Frame.Body = body;
-        body.Offset = offset;
+        if (past.Count > 0) Scroll(new SideBySide(left, right, share: 0.56), Wide);
+        else Scroll(left);
     }
 
     private Border Card(string icon, string title, List<Exam> exams, string nothing) => Rows.Card(icon, title, exams.Count == 0 ? [Rows.Nothing(nothing)] : exams.Select(item => Rows.Exam(item, () => Open(item.Id))));
@@ -93,7 +93,7 @@ internal sealed class ExamsPage : WorkPage
 
     private void Open(long id) => Window.Open(Place.Exams, () => new ExamPage(Window, id, ToList));
     private void ToList() => Window.Go(Place.Exams);
-    private Button NewButton() => Ui.Button("plus", ExamForm.NewTitle, New, isPrimary: true);
+    private Button NewButton() => Ui.Button("plus", Words.NewExam, New, isPrimary: true);
 }
 
 /// <summary>One exam: the topics to check off, the deadlines, cards and grade.</summary>
@@ -103,10 +103,10 @@ internal sealed class ExamPage : WorkPage
     private readonly Action _back;
     private readonly ContentControl _grade = new() { IsVisible = false }, _decks = new() { IsVisible = false };
 
-    public ExamPage(MainWindow window, long id, Action back) : base(window, Words.Pick(T("Arbeit", "Test"), T("Prüfung", "Exam")))
+    public ExamPage(MainWindow window, long id, Action back) : base(window, Words.Exam)
     {
         (_id, _back) = (id, back);
-        Frame.SetFooter(new MatActionBar { Children = { Back(back) } });
+        Foot(back);
     }
 
     private void Here() => Window.Open(Place.Exams, () => new ExamPage(Window, _id, _back));
@@ -135,13 +135,11 @@ internal sealed class ExamPage : WorkPage
             (place.Parent as Panel)?.Children.Remove(place);
             right.Children.Add(place);
         }
-        Frame.Body = Wide(new SideBySide(left, right, gap: 16));
+        Scroll(new SideBySide(left, right), Wide);
 
-        List<Button> more = item.CanEdit ? [Ui.Button("edit", T("Bearbeiten", "Edit"), () => Window.Open(Place.Exams, () => new ExamForm(Window, item, Here)))] : [];
+        List<Button?> more = item.CanEdit ? [Ui.Button("edit", T("Bearbeiten", "Edit"), () => Window.Open(Place.Exams, () => new ExamForm(Window, item, Here)))] : [];
         more.AddRange(ShareButtons(item.Shared, item.CanEdit, () => Study.UnshareExamAsync(_id, Left), () => Study.HideExamAsync(_id, Left), _back));
-        var bar = new MatActionBar { Children = { Back(_back) } };
-        bar.Children.AddRange(more);
-        Frame.SetFooter(bar);
+        Foot(_back, [.. more]);
     }
 
     private Border Topics(Exam item)
@@ -150,16 +148,16 @@ internal sealed class ExamPage : WorkPage
         var bar = new ProgressBar { Maximum = item.Topics.Count, Value = done, Margin = new Avalonia.Thickness(10, 0, 10, 8) }.Themed("MatProgress").Named(F("{0} von {1} gelernt", "{0} of {1} learned", done, item.Topics.Count));
         return Rows.Card("list-checks", T("Themen", "Topics"), [bar, .. item.Topics.Select(topic =>
         {
-            var words = Ui.Text(topic.Text).Use(TextBlock.ForegroundProperty, topic.Done ? "Mat.TextFaint" : "Mat.Text");
+            var words = Ui.Text(topic.Text).Use(TextBlock.ForegroundProperty, topic.Done ? "Mat.TextMuted" : "Mat.Text");
             (words.VerticalAlignment, words.Margin) = (Avalonia.Layout.VerticalAlignment.Center, new Avalonia.Thickness(8, 6, 10, 6));
-            return new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Children = { new CheckRound(topic.Done, topic.Text, isDone => Change(item, () => Study.CheckTopicAsync(topic.Id, isDone, Left))), words.Cell(0, 1) } };
+            return new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Children = { new CheckRound(topic.Done, topic.Text, isDone => Change(item, () => Study.CheckTopicAsync(topic.Id, isDone))), words.Cell(0, 1) } };
         })], Count(F("{0} von {1} gelernt", "{0} of {1} learned", done, item.Topics.Count)));
     }
 
     private Border Registration(Exam item)
     {
         var toggle = new ToggleSwitch { IsChecked = item.Registered };
-        toggle.IsCheckedChanged += (_, _) => Change(item, () => Study.RegisterAsync(_id, toggle.IsChecked == true, Left));
+        toggle.IsCheckedChanged += (_, _) => Change(item, () => Study.RegisterAsync(_id, toggle.IsChecked == true));
         string By(DateOnly day) => day >= Words.Today ? $"{Words.ShortDay(day)} ({Words.Until(day)})" : Words.ShortDay(day);
         var lines = new StackPanel { Spacing = 4, Children = { Ui.Text(T("Anmeldung", "Registration"), "MatText.SectionTitle") } };
         lines.Children.Add(MatFormFields.SwitchRow(T("Angemeldet", "Registered"), item.RegisterBy is { } first ? F("Anmelden bis {0}", "Register by {0}", By(first)) : null, toggle, isLast: true));
@@ -181,7 +179,7 @@ internal sealed class ExamPage : WorkPage
         var isOver = item.Date < Words.Today;
         var add = isOver ? null : Ui.Link(T("Neuer Stapel", "New deck"), () => Window.Open(Place.Cards, () => new DeckForm(Window, null, Here, item.Subject?.Id, _id)));
         _decks.Content = Rows.Card("layers", T("Karteikarten", "Flashcards"), mine.Count == 0 ? [Rows.Nothing(T("Noch keine Stapel", "No decks yet"))] : mine.Select(deck =>
-            Rows.Line(deck.Subject?.Color, deck.Name, deck.Cards == 1 ? T("1 Karte", "1 card") : F("{0} Karten", "{0} cards", deck.Cards), () => Window.Open(Place.Cards, () => new DeckPage(Window, deck.Id, Here)), deck.Due + deck.New > 0 ? Count(F("{0} fällig", "{0} due", deck.Due + deck.New)) : null)), add);
+            Rows.Line(deck.Subject?.Color, deck.Name, CardWords.Count(deck.Cards), () => Window.Open(Place.Cards, () => new DeckPage(Window, deck.Id, Here)), deck.Due + deck.New > 0 ? Count(F("{0} fällig", "{0} due", deck.Due + deck.New)) : null)), add);
         _decks.IsVisible = mine.Count > 0 || !isOver;
     }
 
@@ -209,28 +207,18 @@ internal sealed class ExamForm : WorkPage
     private readonly Action _back;
     private readonly long? _subject;
     private readonly DateOnly? _day;
-    private bool _isShown;
 
-    public ExamForm(MainWindow window, Exam? item, Action back, long? subject = null, DateOnly? day = null) : base(window, item is null ? NewTitle : Words.Pick(T("Arbeit bearbeiten", "Edit test"), T("Prüfung bearbeiten", "Edit exam")))
+    public ExamForm(MainWindow window, Exam? item, Action back, long? subject = null, DateOnly? day = null) : base(window, item is null ? Words.NewExam : Words.Pick(T("Arbeit bearbeiten", "Edit test"), T("Prüfung bearbeiten", "Edit exam")))
     {
         (_item, _back, _subject, _day) = (item, back, subject, day);
-        Frame.SetFooter(new MatActionBar { Children = { Back(back) } });
+        Foot(back);
     }
 
-    public static string NewTitle => Words.Pick(T("Neue Arbeit", "New test"), T("Neue Prüfung", "New exam"));
-
-    // Once it is shown it belongs to whoever types in it.
-    public override Task LoadAsync() => _isShown ? Task.CompletedTask : TryAsync(async () =>
-    {
-        var subjects = await KnownAsync(Subjects);
-        if (_isShown) return;
-        _isShown = true;
-        Edit(subjects);
-    }, isAsking: true);
+    public override Task LoadAsync() => OnceAsync(() => KnownAsync(Subjects), Edit);
 
     private void Edit(List<Subject> subjects)
     {
-        var subject = SubjectChoice(subjects, _item?.Subject, _item is null ? _subject : _item.Subject?.Id);
+        var subject = CommonChoices.Subject(subjects, _item is null ? _subject : _item.Subject?.Id, CommonChoices.None, _item?.Subject);
         var kind = new Choice<ExamKind>(T("Art", "Kind"), Enum.GetValues<ExamKind>().Select(one => (one, Words.Of(one))), _item?.Kind ?? ExamKind.Written);
         // The title the server makes when there is none.
         string Made() => subject.Chosen is null ? Words.Of(kind.Chosen) : $"{subjects.Find(one => one.Id == subject.Chosen)?.Name ?? _item?.Subject?.Name}: {Words.Of(kind.Chosen)}";
@@ -262,7 +250,7 @@ internal sealed class ExamForm : WorkPage
             left.Children.Add(MatFormFields.Pair(Fields.Add("registerBy", T("Anmelden bis", "Register by"), registerBy), Fields.Add("withdrawBy", T("Abmelden bis", "Withdraw by"), withdrawBy)));
         if (share is not null) left.Children.Add(Fields.Add("group", T("Teilen mit", "Share with"), share));
         var right = new StackPanel { Spacing = 16, Children = { Fields.Add("topics", T("Themen", "Topics"), topics, T("Ein Thema pro Zeile", "One topic per line")), Fields.Add("notes", T("Notizen", "Notes"), notes) } };
-        Frame.Body = Wide(new SideBySide(left, right, gap: 32));
+        Scroll(new SideBySide(left, right, gap: 32), Wide);
 
         Task SaveAsync()
         {
@@ -271,6 +259,6 @@ internal sealed class ExamForm : WorkPage
             return Study.SaveExamAsync(_item?.Id, new ExamInput(title.Text, subject.Chosen, kind.Chosen, on, TimeOf(start, "start"), TimeOf(end, "end"), room.Text, lines, notes.Text, registerBy.Value, withdrawBy.Value, reminder.Chosen, share?.Chosen), Left);
         }
         Frame.SetFooter(MatPage.FormActions(Save(SaveAsync, _back), Back(_back), _item is null ? null : Delete(Words.Pick(T("Arbeit löschen", "Delete test"), T("Prüfung löschen", "Delete exam")), DeleteQuestion(_item.Shared), () => Study.DeleteExamAsync(_item.Id, Left), () => Window.Go(Place.Exams))));
-        if (_item is null) Ui.Post(() => subject.Focus());
+        if (_item is null) Begin(subject);
     }
 }

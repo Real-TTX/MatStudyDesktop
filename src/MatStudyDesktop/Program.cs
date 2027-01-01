@@ -18,8 +18,7 @@ internal static class Program
         return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args, ShutdownMode.OnExplicitShutdown);
     }
 
-    /// <summary>Also used by the previewer.</summary>
-    public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>()
+    private static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>()
         .UsePlatformDetect()
         // It lives in the menu bar; the Dock shows it while its window is open (MacDock).
         .With(new MacOSPlatformOptions { ShowInDock = false, DisableDefaultApplicationMenuItems = true })

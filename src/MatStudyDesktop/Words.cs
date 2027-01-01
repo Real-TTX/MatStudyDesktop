@@ -15,6 +15,11 @@ internal static class Words
     public static string Exams => Pick(T("Arbeiten", "Tests"), T("Prüfungen", "Exams"));
     public static string Subjects => Pick(T("Fächer", "Subjects"), T("Module", "Modules"));
     public static string Subject => Pick(T("Fach", "Subject"), T("Modul", "Module"));
+    public static string Exam => Pick(T("Arbeit", "Test"), T("Prüfung", "Exam"));
+    public static string Teacher => Pick(T("Lehrkraft", "Teacher"), T("Dozent/in", "Lecturer"));
+    public static string NewHomework => Pick(T("Neue Hausaufgabe", "New homework"), T("Neue Aufgabe", "New assignment"));
+    public static string NewExam => Pick(T("Neue Arbeit", "New test"), T("Neue Prüfung", "New exam"));
+    public static string NewSubject => Pick(T("Neues Fach", "New subject"), T("Neues Modul", "New module"));
     public static string Terms => Pick(T("Halbjahre", "Terms"), T("Semester", "Semesters"));
 
     /// <summary>The day of a test.</summary>
@@ -42,6 +47,9 @@ internal static class Words
     /// <summary>"5 Jan", for a week from … to ….</summary>
     public static string Brief(DateOnly day) => day.ToString(MatLanguage.IsGerman ? "d. MMM" : "d MMM", Culture);
 
+    /// <summary>"11 Jan – 15 Jan", with the year when it is another one.</summary>
+    public static string Days(DateOnly from, DateOnly to) => $"{Brief(from)} – {Brief(to)}" + (to.Year == Today.Year ? "" : " " + to.Year.ToString(Culture));
+
     private static string MonthDay => MatLanguage.IsGerman ? "d. MMMM" : "d MMMM";
 
     public static string Month(DateOnly day) => day.ToString("MMMM yyyy", Culture);
@@ -62,7 +70,7 @@ internal static class Words
         return isLast && item.EndTime is { } till ? F("bis {0}", "until {0}", Time(till)) : T("ganztägig", "all day");
     }
 
-    public static string Of(Role role) => role switch { Role.Admin => T("Verwalter", "Organiser"), Role.Member => T("Mitglied", "Member"), _ => T("Liest mit", "Reader") };
+    public static string Of(Role role) => role switch { Role.Admin => T("Verwalter", "Administrator"), Role.Member => T("Mitglied", "Member"), _ => T("Leser", "Reader") };
     public static string Of(LessonKind kind) => kind switch
     {
         LessonKind.Lecture => T("Vorlesung", "Lecture"), LessonKind.Exercise => T("Übung", "Exercise"), LessonKind.Seminar => T("Seminar", "Seminar"), LessonKind.Lab => T("Praktikum", "Lab"), LessonKind.Other => T("Sonstiges", "Other"),

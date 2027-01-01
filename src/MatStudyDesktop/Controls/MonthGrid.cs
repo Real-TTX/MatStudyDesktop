@@ -79,7 +79,7 @@ internal sealed class MonthGrid : Grid
         var today = On(events, day);
         var lines = new FittingLines([.. today.Select(item => Title(item, day))]) { Margin = new Thickness(0, 3, 0, 0) };
         var dots = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsVisible = false };
-        dots.Children.AddRange(today.Where(item => item.Kind != EntryKind.Free).Select(item => item.Color).Distinct().Take(4).Select(colour => new Avalonia.Controls.Shapes.Ellipse { Width = 7, Height = 7, Fill = Ui.Colour(colour) }));
+        dots.Children.AddRange(today.Where(item => item.Kind != EntryKind.Free).Select(item => item.Color).Distinct().Take(4).Select(colour => new Avalonia.Controls.Shapes.Ellipse { Width = 7, Height = 7 }.Filled(Avalonia.Controls.Shapes.Shape.FillProperty, colour)));
         _contents.Add((lines, dots));
         var cell = new Border
         {
@@ -109,17 +109,18 @@ internal sealed class MonthGrid : Grid
         var time = item.Date == day && item.Time is { } start ? Words.Time(start) : "";
         var text = new TextBlock { Text = item.Title, FontSize = MatTokens.Type.FsXs, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
         _titles.Add((text, item.Title, time));
-        if (isFilled) text.Foreground = Brushes.White;
-        else text.Use(TextBlock.ForegroundProperty, item.Kind == EntryKind.Free ? "Mat.TextMuted" : "Mat.Text");
+        if (isFilled && item.Color is not null) text.Foreground = Brushes.White;
+        else text.Use(TextBlock.ForegroundProperty, isFilled ? "Mat.OnAccent" : item.Kind == EntryKind.Free ? "Mat.TextMuted" : "Mat.Text");
         Control content = text;
+        var tint = new Border { CornerRadius = new CornerRadius(4) };
+        if (item.Kind == EntryKind.Free) tint.Use(Border.BackgroundProperty, "Mat.Surface3");
+        else tint.Filled(Border.BackgroundProperty, item.Color).Opacity = isFilled ? 1 : 0.28;
         if (item.Kind is EntryKind.Homework or EntryKind.Deadline)
         {
             text.Margin = new Thickness(4, 0, 0, 0);
             content = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Children = { Ui.Glyph(IconOf(item.Kind), size: 11), text.Cell(0, 1) } };
         }
-        var frame = new Border { CornerRadius = new CornerRadius(4), Padding = new Thickness(5, 0), Height = 19, Child = content };
-        if (item.Kind == EntryKind.Free) frame.Use(Border.BackgroundProperty, "Mat.Surface3");
-        else frame.Background = Ui.Colour(item.Color, isFilled ? 1 : 0.28);
+        var frame = new Panel { Height = 19, Children = { tint, new Border { Padding = new Thickness(5, 0), Child = content } } };
         var button = new Button { Padding = default, MinHeight = 0, Height = 19, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, IsTabStop = false, Content = frame, Template = new Avalonia.Controls.Templates.FuncControlTemplate<Button>((_, _) => frame) }.Named($"{time} {item.Title}".TrimStart());
         ToolTip.SetTip(button, string.Join('\n', new[] { item.Title, time }.Where(line => line.Length > 0)));
         button.Click += (_, _) =>

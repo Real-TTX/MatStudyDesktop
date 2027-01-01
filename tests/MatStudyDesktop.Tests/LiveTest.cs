@@ -11,15 +11,11 @@ namespace MatStudyDesktop.Tests;
 /// </summary>
 public abstract class LiveTest : IDisposable
 {
-    private readonly string _root = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "matstudy-client-" + Guid.NewGuid().ToString("N"))).FullName;
+    private readonly TestFolder _folder = new();
 
     public void Dispose()
     {
-        for (var round = 0; ; round++)
-        {
-            try { Directory.Delete(_root, recursive: true); break; }
-            catch (IOException) when (round < 20) { Thread.Sleep(50); }
-        }
+        _folder.Dispose();
         GC.SuppressFinalize(this);
     }
 
@@ -27,7 +23,7 @@ public abstract class LiveTest : IDisposable
     /// <param name="variable">Whose token.</param>
     internal async Task Run(Func<Study, Task> work, string variable = "MATSTUDY_TOKEN")
     {
-        var paths = new AppPaths(Path.Combine(_root, Guid.NewGuid().ToString("N"))) { IsSeparate = true };
+        var paths = new AppPaths(Path.Combine(_folder.Path, Guid.NewGuid().ToString("N"))) { IsSeparate = true };
         Directory.CreateDirectory(paths.DataFolder);
         new TokenStore(paths).Save(Environment.GetEnvironmentVariable(variable)!);
         new JsonFile<AppSettings>(paths.SettingsFile).Update(settings => settings with { Server = Environment.GetEnvironmentVariable("MATSTUDY_SERVER")!, Host = Environment.GetEnvironmentVariable("MATSTUDY_HOST") == "cloud" ? StudyHost.Cloud : StudyHost.Own });
@@ -44,7 +40,8 @@ public sealed class LiveFactAttribute : FactAttribute
 {
     public LiveFactAttribute()
     {
-        if (new[] { "MATSTUDY_SERVER", "MATSTUDY_TOKEN", "MATSTUDY_OTHER_TOKEN", "MATSTUDY_STUDENT_TOKEN" }.Any(name => Environment.GetEnvironmentVariable(name) is not { Length: > 0 })) Skip = "MATSTUDY_SERVER and the tokens name no MatStudy";
+        var missing = new[] { "MATSTUDY_SERVER", "MATSTUDY_TOKEN", "MATSTUDY_OTHER_TOKEN", "MATSTUDY_STUDENT_TOKEN" }.Where(name => Environment.GetEnvironmentVariable(name) is not { Length: > 0 }).ToList();
+        if (missing.Count > 0) Skip = $"no real MatStudy, missing: {string.Join(", ", missing)}";
     }
 }
 

@@ -16,7 +16,7 @@ internal sealed partial class FakeStudy
         On("GET", "calendar", call => Json(Entries(call.Day("from") ?? Today, call.Day("to") ?? Today.AddDays(31), call.Word("show") ?? "all")));
         On("GET", "events", call => Json(Occurrences(call.Day("from") ?? Today, call.Day("to") ?? Today.AddDays(31))));
         On("GET", "events/*", call => Find("events", call.Id(1)) is { } found ? Json(found.DeepClone()) : Missing);
-        On("POST", "events", call => ProblemOf(call.Json) ?? Json(Add(EventOf(call.Json, New())), HttpStatusCode.Created));
+        On("POST", "events", call => ProblemOf(call.Json) ?? Json(Added("events", EventOf(call.Json, New())), HttpStatusCode.Created));
         On("PUT", "events/*", call =>
         {
             if (Find("events", call.Id(1)) is not { } old) return Missing;
@@ -28,10 +28,10 @@ internal sealed partial class FakeStudy
                 case "one":
                     _leftOut.Add((call.Id(1), day));
                     call.Json["rule"] = null;
-                    return Json(Add(EventOf(call.Json, New())));
+                    return Json(Added("events", EventOf(call.Json, New())));
                 case "following":
                     EndBefore(old, day);
-                    return Json(Add(EventOf(call.Json, New())));
+                    return Json(Added("events", EventOf(call.Json, New())));
                 default:
                     // The form shows the time that was opened: what moved there moves the whole series.
                     if (old.Text("rule") is not null && call.Json.Text("rule") is not null)
@@ -41,7 +41,7 @@ internal sealed partial class FakeStudy
                         (call.Json["start"], call.Json["end"]) = (Text(first), Text(first.AddDays(length)));
                     }
                     Rows("events").Remove(old);
-                    return Json(Add(EventOf(call.Json, call.Id(1))));
+                    return Json(Added("events", EventOf(call.Json, call.Id(1))));
             }
         });
         On("DELETE", "events/*", call =>
@@ -107,7 +107,7 @@ internal sealed partial class FakeStudy
     {
         JsonObject Entry(string kind, JsonObject row, string id, string start, string end, string? time, string title)
         {
-            var group = Groups.FirstOrDefault(one => one.Id("id") == (row["shared"] as JsonObject)?.Id("group"));
+            var group = GroupOf((row["shared"] as JsonObject)?.Id("group"));
             return new JsonObject { ["kind"] = kind, ["id"] = row.Id(id), ["date"] = row.Text(start), ["end"] = row.Text(end), ["time"] = time is null ? null : row.Text(time), ["title"] = title, ["color"] = (row["subject"] as JsonObject)?.Text("color") ?? group?.Text("color") };
         }
         List<JsonObject> all = [];
@@ -151,12 +151,6 @@ internal sealed partial class FakeStudy
 
     private static string ScopeOf(string? scope, JsonObject row, DateOnly day) => row.Text("rule") is null || scope is null || scope == "following" && day <= row.Day("start") ? "all" : scope;
     private static void EndBefore(JsonObject row, DateOnly day) => row["rule"] = (Rule.Parse(row.Text("rule"))! with { Until = day.AddDays(-1) }).Text;
-
-    private JsonNode Add(JsonObject row)
-    {
-        Rows("events").Add(row);
-        return row.DeepClone();
-    }
 
     private HttpResponseMessage? ProblemOf(JsonObject json)
     {

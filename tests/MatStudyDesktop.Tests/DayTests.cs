@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Headless;
 using Avalonia.VisualTree;
 using MatStudyDesktop.Controls;
 using MatStudyDesktop.Core.Models;
@@ -10,24 +11,7 @@ namespace MatStudyDesktop.Tests;
 public sealed class DayTests : WindowTest
 {
     /// <summary>The answer to a question of the window.</summary>
-    internal static async Task AnswerAsync(Window window, string name)
-    {
-        await Until(() => window.OwnedWindows.Count > 0, () => "no question");
-        await PressAsync(window.OwnedWindows[0], name);
-        await Until(() => window.OwnedWindows.Count == 0);
-    }
-
     internal static TextBox Box(Window window, string name) => window.GetVisualDescendants().OfType<TextBox>().First(box => box.IsEffectivelyVisible && Name(box) == name);
-    /// <summary>A control by its name, as soon as it is there.</summary>
-    internal static async Task<T> FindAsync<T>(Window window, string name) where T : Control
-    {
-        T? found = null;
-        await Until(() => (found = window.GetVisualDescendants().OfType<T>().FirstOrDefault(item => item.IsEffectivelyVisible && Name(item) == name)) is not null, () => $"no {typeof(T).Name} “{name}”");
-        return found!;
-    }
-
-
-    private static void Narrow(Window window) => (window.Width, window.Height) = (860, 560);
 
     // ---------------------------------------------------------------------------------------- today
 
@@ -276,7 +260,38 @@ public sealed class DayTests : WindowTest
         (museum["shared"]!["isMe"], museum["shared"]!["name"], museum["shared"]!["canUnshare"]) = (false, "Ben", true);
     });
 
+    [Fact]
+    public Task A_series_this_program_does_not_know_is_shown_and_sent_as_it_was() => Run("de", async (place, _, window) =>
+    {
+        window.Open(Place.Calendar, () => new EventPage(window, 3, FakeStudy.Today, () => { }));
+        (await FindAsync<Choice<SeriesScope>>(window, "Gilt für")).Choose(SeriesScope.All);
+        await Says(window, "FREQ=HOURLY;COUNT=3 in Worten");
+        FormBox(window, "Was?").Text = "Probe";
+        await PressAsync(window, "Speichern");
+        await Until(() => place.Server.Asked.Any(call => call.Method == "PUT"));
+        Assert.Contains("FREQ=HOURLY;COUNT=3", place.Server.Asked.Last(call => call.Method == "PUT").Body);
+    }, before: server => (server.Find("events", 3)!["rule"], server.Find("events", 3)!["ruleText"]) = ("FREQ=HOURLY;COUNT=3", "FREQ=HOURLY;COUNT=3 in Worten"));
+
     // ---------------------------------------------------------------------------------------- notifications
+
+    [Fact]
+    public Task The_evening_is_taken_when_it_is_typed_to_its_end() => Run("de", async (place, app, window) =>
+    {
+        List<string> Sent() => [.. place.Server.Asked.Where(call => call is { Method: "PUT", Path: "me/notifications" }).Select(call => call.Body)];
+        window.ShowSettings(SettingsTab.Notifications);
+        var box = (await FindAsync<TimeField>(window, "Uhrzeit")).GetVisualDescendants().OfType<TextBox>().Single();
+        box.Focus();
+        box.SelectAll();
+        foreach (var letter in "18:45")
+        {
+            window.KeyTextInput(letter.ToString());
+            await Shot(window, "96-typing");
+        }
+        Assert.Empty(Sent());
+        window.KeyPress(Avalonia.Input.Key.Enter, Avalonia.Input.RawInputModifiers.None, Avalonia.Input.PhysicalKey.None, null);
+        await Until(() => app.Study.Me!.Notifications.Evening == new TimeOnly(18, 45));
+        Assert.Single(Sent());
+    });
 
     [Theory]
     [InlineData("de"), InlineData("en")]

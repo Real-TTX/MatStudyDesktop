@@ -16,6 +16,7 @@ internal sealed class WeekGrid : Grid
 {
     private const double Head = 38, Flattest = 24, Natural = 1.15, Steepest = 2.2;
     private readonly Board _board;
+    private readonly Grid _head;
     private readonly double _minutes, _least;
     private readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromSeconds(20) };
 
@@ -33,9 +34,9 @@ internal sealed class WeekGrid : Grid
         _board = new Board(from, shown.Count);
 
         RowDefinitions = new RowDefinitions($"{Head},*");
-        var head = new Grid { ColumnDefinitions = new ColumnDefinitions(Board.Rail + string.Concat(Enumerable.Repeat(",*", shown.Count))) };
-        for (var at = 0; at < shown.Count; at++) head.Children.Add(DayName(shown[at]).Cell(0, at + 1));
-        Children.Add(head);
+        _head = new Grid { ColumnDefinitions = new ColumnDefinitions(Board.Rail + string.Concat(Enumerable.Repeat(",*", shown.Count))) };
+        for (var at = 0; at < shown.Count; at++) _head.Children.Add(DayName(shown[at]).Cell(0, at + 1));
+        Children.Add(_head);
         Children.Add(new ScrollViewer { HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = _board }.Cell(1, 0));
 
         foreach (var row in rows) _board.Put(new RowName(row), -1, Minute(row.Start), Minute(row.End));
@@ -69,6 +70,8 @@ internal sealed class WeekGrid : Grid
     {
         // In a page that scrolls itself there is no height to fill.
         _board.Scale = double.IsInfinity(available.Height) ? Math.Max(Natural, _least) : Math.Clamp((available.Height - Head) / _minutes, _least, Steepest);
+        // The bar needs room of its own beside the last day.
+        _head.Margin = _board.Margin = new Thickness(0, 0, _board.Scale * _minutes > available.Height - Head + 0.5 ? 14 : 0, 0);
         return base.MeasureOverride(available);
     }
 
@@ -130,7 +133,7 @@ internal sealed class WeekGrid : Grid
         var round = new Border { MinWidth = 26, Height = 26, CornerRadius = new CornerRadius(13), Child = number };
         if (isToday) round.Use(Border.BackgroundProperty, "Mat.Accent");
         var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Children = { name, round } }.Named(Words.LongDay(day.Date) + (day.Free is { } off ? ", " + off : ""));
-        if (day.Free is { } free && day.Lessons.Count > 0) line.Children.Add(Ui.Text(free, "MatText.Faint", wraps: false));
+        if (day.Free is { } free && day.Lessons.Count > 0) line.Children.Add(Ui.Text(free, "MatText.Muted", wraps: false));
         return line;
     }
 
