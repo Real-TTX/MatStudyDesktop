@@ -37,6 +37,19 @@ public sealed class DayTests : WindowTest
     });
 
     [Fact]
+    public Task Homework_that_could_not_be_checked_off_on_the_start_is_open_again() => Run("de", async (place, _, window) =>
+    {
+        var text = place.Server.Rows("homework").First(row => row.Day("due") == FakeStudy.Today && !row.Flag("done") && row.Flag("canEdit")).Text("text")!;
+        bool? IsTicked() => window.GetVisualDescendants().OfType<CheckRound>().FirstOrDefault(round => round.Entry == text)?.GetVisualDescendants().OfType<MatDesktop.MatIcon>().FirstOrDefault()?.IsVisible;
+        place.Server.Refuses = ("done", "Gerade nicht.");
+        await PressAsync(window, $"„{text}“ abhaken");
+        await Says(window, "Gerade nicht.");
+        await Until(() => IsTicked() == false);
+        await PressAsync(window, $"„{text}“ abhaken");
+        await PressAsync(window, $"„{text}“ wieder öffnen");
+    });
+
+    [Fact]
     public Task The_lesson_goes_along_with_the_clock_and_after_the_last_one_the_next_day_comes() => Run("de", async (place, _, window) =>
     {
         string Tile() => window.GetVisualDescendants().OfType<LessonTile>().Select(Name).FirstOrDefault() ?? "";
@@ -160,6 +173,31 @@ public sealed class DayTests : WindowTest
         Assert.Equal(Core.Business.CalendarShow.Exams, (await FindAsync<Choice<Core.Business.CalendarShow>>(window, "Was?")).Chosen);
     });
 
+    [Fact]
+    public Task A_month_that_is_not_known_is_not_an_empty_one() => Run("de", async (place, _, window) =>
+    {
+        window.Go(Place.Calendar);
+        var page = Assert.IsType<CalendarPage>(window.Current);
+        page.Turn(new(2027, 1, 10));
+        await Says(window, "An diesem Tag ist nichts.");
+        var silence = new TaskCompletionSource();
+        place.Server.Silence = silence.Task;
+        page.Turn(new(2027, 5, 1));
+        Assert.DoesNotContain("An diesem Tag ist nichts.", Texts(window));
+        place.Server.IsAway = true;
+        silence.SetResult();
+        await Says(window, "Monat nicht geladen");
+        await Shot(window, "28-calendar-missing");
+        // Another choice was not loaded either.
+        page.Turn(new(2027, 1, 10));
+        await Says(window, "An diesem Tag ist nichts.");
+        (await FindAsync<Choice<Core.Business.CalendarShow>>(window, "Was?")).Choose(Core.Business.CalendarShow.Exams);
+        await Says(window, "Monat nicht geladen");
+        place.Server.IsAway = false;
+        await PressAsync(window, "Noch einmal");
+        await Says(window, "An diesem Tag ist nichts.");
+    });
+
     [Theory]
     [InlineData("de"), InlineData("en")]
     public Task The_address_of_the_calendar_is_made_renewed_and_ended(string language) => Run(language, async (place, _, window) =>
@@ -170,7 +208,7 @@ public sealed class DayTests : WindowTest
         await Until(() => Boxes(window).Any(box => box.Text?.EndsWith(".ics", StringComparison.Ordinal) == true));
         await Shot(window, "29-feed");
         var first = Boxes(window).First(box => box.Text?.EndsWith(".ics", StringComparison.Ordinal) == true).Text;
-        (await FindAsync<Choice<bool?>>(window, language == "de" ? "Stundenplan" : "Timetable")).Choose(true);
+        (await FindAsync<Choice<bool>>(window, language == "de" ? "Stundenplan" : "Timetable")).Choose(true);
         await Until(() => place.Server.Asked.Any(item => item.Path == "feed" && item.Body.Contains("\"lessons\":true", StringComparison.Ordinal)));
         await PressAsync(window, language == "de" ? "Neue Adresse" : "New address");
         await AnswerAsync(window, language == "de" ? "Neue Adresse" : "New address");
@@ -238,6 +276,37 @@ public sealed class DayTests : WindowTest
         await Until(() => window.Current is CalendarPage);
         Assert.Contains(place.Server.Asked, item => item.Method == "DELETE" && item.Path.StartsWith("events/2", StringComparison.Ordinal));
         Assert.Contains("UNTIL=20270125", place.Server.Find("events", 2)!.Text("rule"));
+    });
+
+    [Fact]
+    public Task One_time_is_moved_behind_the_end_of_its_series() => Run("de", async (place, _, window) =>
+    {
+        window.Open(Place.Calendar, () => new EventPage(window, 2, new(2027, 1, 28), () => window.Go(Place.Calendar)));
+        await HasAsync(window, "Gilt für");
+        foreach (var field in window.GetVisualDescendants().OfType<MatDesktop.MatDateField>().Take(2)) field.Show(new(2027, 2, 4));
+        // For the whole series the end is wrong, and it is said there.
+        (await FindAsync<Choice<SeriesScope>>(window, "Gilt für")).Choose(SeriesScope.All);
+        await PressAsync(window, "Speichern");
+        await Until(() => window.GetVisualDescendants().OfType<RuleField>().SingleOrDefault()?.FindAncestorOfType<MatDesktop.MatFormField>()?.Error == "Das Ende liegt vor dem Beginn.");
+        await Shot(window, "27-event-rule-refused");
+        (await FindAsync<Choice<SeriesScope>>(window, "Gilt für")).Choose(SeriesScope.One);
+        await PressAsync(window, "Speichern");
+        await Until(() => window.Current is CalendarPage);
+        Assert.Equal("2027-02-04", place.Server.Rows("events").Last().Text("start"));
+    }, before: server => server.Find("events", 2)!["rule"] = "FREQ=WEEKLY;BYDAY=TU,TH;UNTIL=20270131");
+
+    [Fact]
+    public Task An_event_keeps_its_length_when_Enter_saves_it_from_the_field_of_its_start() => Run("de", async (place, _, window) =>
+    {
+        window.Open(Place.Calendar, () => new EventPage(window, 4, new(2027, 1, 25), () => window.Go(Place.Calendar)));
+        var box = (await FindAsync<TimeField>(window, "Beginn, Uhrzeit")).GetVisualDescendants().OfType<TextBox>().Single();
+        box.Focus();
+        box.SelectAll();
+        window.KeyTextInput("17:15");
+        window.KeyPress(Avalonia.Input.Key.Enter, Avalonia.Input.RawInputModifiers.None, Avalonia.Input.PhysicalKey.None, null);
+        await Until(() => window.Current is CalendarPage);
+        var saved = place.Server.Find("events", 4)!;
+        Assert.Equal((new TimeOnly(17, 15), new TimeOnly(18, 45)), (saved.Time("startTime"), saved.Time("endTime")));
     });
 
     [Fact]

@@ -156,6 +156,7 @@ internal sealed partial class FakeStudy
     {
         if (json.Text("title") is null) return Invalid("title");
         if (json.Day("start") is not { } start) return Invalid("start");
+        if (Rule.Parse(json.Text("rule"))?.Until < start) return Invalid("rule", "Das Ende liegt vor dem Beginn.");
         if (json.Id("group") is { } group && GroupOf(group)?.Text("role") is not ("admin" or "member")) return Forbidden;
         var (begins, ends) = (start.ToDateTime(json.Time("startTime") ?? default), (json.Day("end") ?? start).ToDateTime(json.Time("endTime") ?? json.Time("startTime") ?? default));
         return ends < begins ? Invalid("end", "Das Ende liegt vor dem Beginn.") : null;

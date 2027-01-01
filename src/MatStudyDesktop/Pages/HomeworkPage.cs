@@ -32,7 +32,7 @@ internal sealed class HomeworkPage : WorkPage
         {
             (Memory.ShowsDoneHomework, _done) = (_showsDone.IsChecked == true, 1);
             if (!Memory.ShowsDoneHomework) Show();
-            else Run(() => LoadAsync(isAnew: false));
+            else _ = LoadAsync(isAnew: false);
         };
         _tools.SearchBox.TextChanged += (_, _) =>
         {
@@ -83,6 +83,9 @@ internal sealed class HomeworkPage : WorkPage
             _pages[part] = list;
             Show();
         }, isAnew)));
+        if (round != _round || Left.IsCancellationRequested) return;
+        if (!_pages.ContainsKey((HomeworkShow.Open, 1))) Frame.Body = Missing("check-square", Words.Homework);
+        else if (Memory.ShowsDoneHomework && !_pages.ContainsKey((HomeworkShow.Done, 1))) Show(withoutDone: true);
     }
 
     private void Anew()
@@ -90,20 +93,21 @@ internal sealed class HomeworkPage : WorkPage
         _round++;
         _pages.Clear();
         (_open, _done) = (1, 1);
-        Run(() => LoadAsync(isAnew: false));
+        _ = LoadAsync(isAnew: false);
     }
 
     private List<Homework> Of(HomeworkShow show, int pages) => [.. Enumerable.Range(1, pages).SelectMany(page => _pages.GetValueOrDefault((show, page)) ?? [])];
 
-    private void Show()
+    /// <param name="withoutDone">What is done could not be loaded.</param>
+    private void Show(bool withoutDone = false)
     {
         var isDoneShown = Memory.ShowsDoneHomework;
         // Not before both lists have answered, or the page jumps.
-        if (!_pages.ContainsKey((HomeworkShow.Open, 1)) || isDoneShown && !_pages.ContainsKey((HomeworkShow.Done, 1))) return;
+        if (!_pages.ContainsKey((HomeworkShow.Open, 1)) || isDoneShown && !withoutDone && !_pages.ContainsKey((HomeworkShow.Done, 1))) return;
         var (open, done) = (Of(HomeworkShow.Open, _open), isDoneShown ? Of(HomeworkShow.Done, _done) : []);
         // The button of the empty page is the only one then.
         _new.IsVisible = open.Count + done.Count > 0 || IsFiltered;
-        if (open.Count + done.Count == 0)
+        if (open.Count + done.Count == 0 && !withoutDone)
         {
             Frame.Body = IsFiltered
                 ? new MatEmptyState("search", T("Nichts gefunden", "Nothing found"), T("Ändere die Suche oder den Filter.", "Change the search or the filter."), Ui.Button("undo", T("Zurücksetzen", "Reset"), Reset))
@@ -121,7 +125,7 @@ internal sealed class HomeworkPage : WorkPage
         if (HasMore(HomeworkShow.Open, _open)) page.Children.Add(More(() => _open++));
         if (isDoneShown)
         {
-            page.Children.Add(Rows.Card("check", T("Erledigt", "Done"), done.Count == 0 ? [Rows.Nothing(T("Noch nichts hier", "Nothing here yet"))] : done.Select(item => Line(item, showsDue: true))));
+            page.Children.Add(Rows.Card("check", T("Erledigt", "Done"), withoutDone ? [Rows.Nothing(T("Nicht geladen", "Not loaded"))] : done.Count == 0 ? [Rows.Nothing(T("Noch nichts hier", "Nothing here yet"))] : done.Select(item => Line(item, showsDue: true))));
             if (HasMore(HomeworkShow.Done, _done)) page.Children.Add(More(() => _done++));
         }
         Scroll(page, isBoard ? Wide : Narrow);
@@ -132,7 +136,7 @@ internal sealed class HomeworkPage : WorkPage
     private Button More(Action on) => Ui.Button("chevron-down", T("Mehr laden", "Load more"), () =>
     {
         on();
-        Run(() => LoadAsync(isAnew: false));
+        _ = LoadAsync(isAnew: false);
     }).AtLeft();
 
     private static StackPanel Column(IEnumerable<Control> cards)

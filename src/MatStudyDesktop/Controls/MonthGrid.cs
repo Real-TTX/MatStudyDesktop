@@ -17,6 +17,9 @@ internal sealed class MonthGrid : Grid
     /// <summary>What a day shows depends on its width: dots, titles, titles with the time.</summary>
     private readonly List<(FittingLines Lines, StackPanel Dots)> _contents = [];
     private readonly List<(TextBlock Text, string Title, string Time)> _titles = [];
+    /// <summary>A day off has no dot: where there is no room for its title the day itself is tinted.</summary>
+    private readonly HashSet<DateOnly> _free = [];
+    private bool _hasDots;
 
     public MonthGrid(DateOnly month, DateOnly chosen, IReadOnlyList<CalendarEntry> events)
     {
@@ -37,8 +40,10 @@ internal sealed class MonthGrid : Grid
 
     private void Fit(double width)
     {
-        foreach (var (lines, dots) in _contents) (lines.IsVisible, dots.IsVisible) = (width >= 80, width < 80);
+        _hasDots = width < 80;
+        foreach (var (lines, dots) in _contents) (lines.IsVisible, dots.IsVisible) = (!_hasDots, _hasDots);
         foreach (var (text, title, time) in _titles) text.Text = width >= 135 && time.Length > 0 ? $"{time} {title}" : title;
+        Mark();
     }
 
     public event Action<DateOnly>? Chosen;
@@ -77,6 +82,7 @@ internal sealed class MonthGrid : Grid
             e.Handled = true;
         };
         var today = On(events, day);
+        if (today.Exists(item => item.Kind == EntryKind.Free)) _free.Add(day);
         var lines = new FittingLines([.. today.Select(item => Title(item, day))]) { Margin = new Thickness(0, 3, 0, 0) };
         var dots = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsVisible = false };
         dots.Children.AddRange(today.Where(item => item.Kind != EntryKind.Free).Select(item => item.Color).Distinct().Take(4).Select(colour => new Avalonia.Controls.Shapes.Ellipse { Width = 7, Height = 7 }.Filled(Avalonia.Controls.Shapes.Shape.FillProperty, colour)));
@@ -100,7 +106,7 @@ internal sealed class MonthGrid : Grid
     /// <summary>What is on a day, in the order of its lines: days off, what takes the whole day, then by time.</summary>
     public static List<CalendarEntry> On(IReadOnlyList<CalendarEntry> entries, DateOnly day) => [.. entries.Where(item => item.IsOn(day)).OrderBy(item => item.Kind != EntryKind.Free).ThenBy(item => item.Date == item.End && item.Time is not null).ThenBy(item => item.Time).ThenBy(item => item.Kind != EntryKind.Exam)];
 
-    public static string IconOf(EntryKind kind) => kind switch { EntryKind.Exam => "clipboard", EntryKind.Homework => "check-square", EntryKind.Deadline => "bell", EntryKind.Free => "sun", _ => "calendar" };
+    public static string IconOf(EntryKind kind) => kind switch { EntryKind.Exam => "clipboard", EntryKind.Homework => "check-square", EntryKind.Deadline => "clock", EntryKind.Free => "sun", _ => "calendar" };
 
     private Button Title(CalendarEntry item, DateOnly day)
     {
@@ -136,7 +142,7 @@ internal sealed class MonthGrid : Grid
         foreach (var (day, (cell, round, number)) in _days)
         {
             var isChosen = day == _chosen;
-            cell.Use(Border.BorderBrushProperty, isChosen ? "Mat.Accent" : "Mat.Border").Use(Border.BackgroundProperty, isChosen ? "Mat.AccentSoft" : "Mat.Surface");
+            cell.Use(Border.BorderBrushProperty, isChosen ? "Mat.Accent" : "Mat.Border").Use(Border.BackgroundProperty, isChosen ? "Mat.AccentSoft" : _hasDots && _free.Contains(day) ? "Mat.Surface3" : "Mat.Surface");
             if (day == Words.Today) round.Use(Border.BackgroundProperty, "Mat.Accent");
             number.Use(TextBlock.ForegroundProperty, day == Words.Today ? "Mat.OnAccent" : "Mat.Text");
         }
