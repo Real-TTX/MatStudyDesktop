@@ -40,11 +40,11 @@ public sealed class DayTests : WindowTest
     public Task Homework_that_could_not_be_checked_off_on_the_start_is_open_again() => Run("de", async (place, _, window) =>
     {
         var text = place.Server.Rows("homework").First(row => row.Day("due") == FakeStudy.Today && !row.Flag("done") && row.Flag("canEdit")).Text("text")!;
-        bool IsTicked() => window.GetVisualDescendants().OfType<CheckRound>().Single(round => round.Entry == text).GetVisualDescendants().OfType<MatDesktop.MatIcon>().Single().IsVisible;
+        bool? IsTicked() => window.GetVisualDescendants().OfType<CheckRound>().FirstOrDefault(round => round.Entry == text)?.GetVisualDescendants().OfType<MatDesktop.MatIcon>().FirstOrDefault()?.IsVisible;
         place.Server.Refuses = ("done", "Gerade nicht.");
         await PressAsync(window, $"„{text}“ abhaken");
         await Says(window, "Gerade nicht.");
-        await Until(() => !IsTicked());
+        await Until(() => IsTicked() == false);
         await PressAsync(window, $"„{text}“ abhaken");
         await PressAsync(window, $"„{text}“ wieder öffnen");
     });
