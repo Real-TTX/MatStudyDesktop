@@ -169,7 +169,7 @@ internal sealed partial class FakeStudy : HttpMessageHandler
         lock (_gate)
         {
             _asked.Add((request.Method.Method, path + url.Query, body));
-            if (IsAway) throw new HttpRequestException("away");
+            if (IsAway) throw new HttpRequestException(HttpRequestError.ConnectionError, "away");
             var isSignIn = path.StartsWith("device", StringComparison.Ordinal);
             if (IsSignedOut && !isSignIn) return Problem(HttpStatusCode.Unauthorized, "unauthorized", "Bitte melde dich an.");
             if (request.Method != HttpMethod.Get && !isSignIn && Refuses is { } refusal)

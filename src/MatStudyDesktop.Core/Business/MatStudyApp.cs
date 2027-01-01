@@ -1,4 +1,5 @@
 using MatStudyDesktop.Core.Infrastructure;
+using MatStudyDesktop.Core.Learning;
 using MatStudyDesktop.Core.Models;
 using MatStudyDesktop.Core.Server;
 
@@ -26,6 +27,7 @@ public sealed class MatStudyApp : IDisposable
         _http = new HttpClient(handler ?? new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5), ConnectTimeout = TimeSpan.FromSeconds(15), UseCookies = false }) { Timeout = Timeout.InfiniteTimeSpan };
         Settings = new JsonFile<AppSettings>(paths.SettingsFile);
         Kept = new KeptAnswers(Path.Combine(paths.DataFolder, "kept"));
+        Answers = new AnswerBox(Path.Combine(paths.DataFolder, "answers.json"));
         Study = new Study(this);
     }
 
@@ -37,6 +39,8 @@ public sealed class MatStudyApp : IDisposable
     public TimeProvider Time { get; }
     public JsonFile<AppSettings> Settings { get; }
     public KeptAnswers Kept { get; }
+    /// <summary>What the person has answered to cards and the server does not know yet.</summary>
+    internal AnswerBox Answers { get; }
     public Study Study { get; }
 
     public bool IsConnected => Settings.Read().Server.Length > 0 && (_token is not null || _isLocked);
@@ -69,7 +73,7 @@ public sealed class MatStudyApp : IDisposable
         await Study.StopAsync();
         // Another person or another server: nothing of the one before may show up.
         var before = Settings.Read();
-        if (before.Server != server || before.Account != me.Person.Email) Kept.Clear();
+        if (before.Server != server || before.Account != me.Person.Email) Forget();
         await Task.Run(() => _tokens.Save(key.Token), CancellationToken.None);
         (_token, _isLocked) = (key.Token, false);
         Settings.Update(settings => settings with { Server = server, Host = host, Account = me.Person.Email, AccountName = me.Person.Name });
@@ -84,9 +88,15 @@ public sealed class MatStudyApp : IDisposable
         catch (Exception exception) when (exception is HttpRequestException or StudyException or NotConnectedException) { LogFor<MatStudyApp>().LogWarning("MatStudy was not told about the disconnecting: {Reason}", exception.Message); }
         await Task.Run(_tokens.Delete, CancellationToken.None);
         (_token, _isLocked) = (null, false);
-        Kept.Clear();
+        Forget();
         Settings.Update(settings => settings with { Server = "", Host = StudyHost.Own, Account = "", AccountName = "", LastEvening = null });
         Study.Start();
+    }
+
+    private void Forget()
+    {
+        Kept.Clear();
+        Answers.Clear();
     }
 
     public void Dispose()
