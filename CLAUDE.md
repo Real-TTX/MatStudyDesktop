@@ -28,7 +28,7 @@ MatCloud's own; `StudyClient` is the only place that knows the difference. `Conn
 ```
 src/MatStudyDesktop.Core    no window
   Business/        MatStudyApp (what one running program shares, connect, disconnect), Study (the connection, live) with its calls in Study.<Area>.cs, Reminders, Updates, Installation, Autostart, LinuxApp, LauncherLink
-  Learning/        which card comes next and when it comes again, worked out here as the server does it
+  Learning/        which card comes next and when it comes again, worked out here as the server does it; answers.json keeps the answers it has not taken yet
   Server/          StudyClient (the requests, the sign-in of a device, the line for changes)
   Models/          Records (the answers), Inputs (what forms send), Rule (a series), AppSettings
   Infrastructure/  AppPaths, KeptAnswers (every answer as a file for the next start and for the time without a server), TokenStore, JsonFile, FileLog

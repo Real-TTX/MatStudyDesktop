@@ -82,6 +82,7 @@ public sealed partial class Study(MatStudyApp app) : IDisposable
         _listening?.Cancel();
         try { await _listener; }
         catch (OperationCanceledException) { }
+        if (_sending is { } sending) await sending;
         _listening?.Dispose();
         _listening = null;
     }
@@ -150,6 +151,7 @@ public sealed partial class Study(MatStudyApp app) : IDisposable
     {
         if (State == state) return;
         State = state;
+        if (state == StudyState.Connected) _ = SendAnswersAsync();
         Changed?.Invoke();
     }
 
