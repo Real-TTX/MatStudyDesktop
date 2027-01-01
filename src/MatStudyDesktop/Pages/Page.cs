@@ -118,6 +118,14 @@ internal abstract class Page : UserControl
         return button;
     }
 
+    /// <summary>Puts words on the clipboard and says so.</summary>
+    protected void Copy(string words) => Run(async () =>
+    {
+        if (Window.Clipboard is not { } clipboard) return;
+        await clipboard.SetTextAsync(words);
+        Frame.Message.Show(T("Kopiert.", "Copied."), MatInfoSeverity.Success);
+    });
+
     protected static Button Back(Action to) => Ui.Button("back", T("Zurück", "Back"), to);
 
     /// <summary>Deletes after a question.</summary>

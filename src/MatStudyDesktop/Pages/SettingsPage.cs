@@ -17,6 +17,8 @@ internal sealed class SettingsPage : Page
     private readonly TextBlock _checked = Ui.Text("");
     private readonly Button _check, _install;
     private string? _shown;
+    private readonly StackPanel _ofThePerson = new();
+    private Core.Models.Notifications? _notifications;
     private bool _isInstalling;
 
     public SettingsPage(MainWindow window) : base(window, T("Einstellungen", "Settings"), T("Die Einstellungen dieses Computers.", "The settings of this computer."))
@@ -45,10 +47,14 @@ internal sealed class SettingsPage : Page
         var reminders = new ToggleSwitch { IsChecked = settings.TellsReminders };
         reminders.IsCheckedChanged += (_, _) => window.Core.Settings.Update(item => item with { TellsReminders = reminders.IsChecked == true });
         var evening = new ToggleSwitch { IsChecked = settings.TellsEvening };
-        evening.IsCheckedChanged += (_, _) => window.Core.Settings.Update(item => item with { TellsEvening = evening.IsChecked == true });
+        evening.IsCheckedChanged += (_, _) =>
+        {
+            window.Core.Settings.Update(item => item with { TellsEvening = evening.IsChecked == true });
+            ShowNotifications();
+        };
         Add(SettingsTab.Notifications, T("Benachrichtigungen", "Notifications"),
-            MatFormFields.SwitchRow(T("Termine und Aufgaben", "Events and homework"), T("Zur Zeit, die beim Termin gewählt ist.", "At the time chosen with the event."), reminders),
-            MatFormFields.SwitchRow(T("Am Abend", "In the evening"), T("Was für morgen noch offen ist.", "What is still open for tomorrow."), evening, isLast: true));
+            MatFormFields.SwitchRow(T("Termine und Aufgaben", "Events and homework"), T("Für Termine, und zwei Stunden bevor etwas mit Uhrzeit fällig ist.", "For events, and two hours before something with a time is due."), reminders),
+            MatFormFields.SwitchRow(T("Für morgen", "For tomorrow"), T("Eine Nachricht am Abend, nur wenn etwas ansteht.", "One notification in the evening, only when there is something."), evening), _ofThePerson);
 
         _check = Ui.Button("refresh", T("Nach Updates suchen", "Check for updates"), () => _ = CheckAsync());
         _install = Ui.Button("download", T("Update installieren", "Install update"), () => _ = InstallAsync(), isPrimary: true);
@@ -72,12 +78,45 @@ internal sealed class SettingsPage : Page
     public override void Refresh()
     {
         ShowUpdates();
+        if (_notifications != Study.Me?.Notifications) ShowNotifications();
         var settings = Window.Core.Settings.Read();
         var now = $"{settings.Server}|{settings.AccountName}|{Window.Core.IsConnected}|{Study.State}";
         if (now == _shown) return;
         _shown = now;
         ShowConnections();
     }
+
+    // ---------------------------------------------------------------------------------------- notifications
+
+    /// <summary>When the evening is and what it names: of the person, the same on every device.</summary>
+    private void ShowNotifications()
+    {
+        _notifications = Study.Me?.Notifications;
+        _ofThePerson.Children.Clear();
+        if (_notifications is not { } now || !Window.Core.Settings.Read().TellsEvening) return;
+        var time = new Controls.TimeField(T("Uhrzeit", "Time"), now.Evening);
+        void Take()
+        {
+            if (!time.IsValid) Frame.Message.Show(T("Gib eine Uhrzeit ein, zum Beispiel 17:00.", "Enter a time, for example 17:00."), MatInfoSeverity.Error);
+            else if (time.Time != _notifications?.Evening) SaveNotifications(all => all with { Evening = time.Time });
+        }
+        time.LostFocus += (_, _) => Take();
+        time.DropDownClosed += (_, _) => Take();
+        var isLast = !Study.Has("cards");
+        _ofThePerson.Children.Add(MatFormFields.Row(T("Uhrzeit", "Time"), now.Evening is null ? T("Ohne Uhrzeit kommt keine Nachricht.", "Without a time there is no notification.") : T("Gilt auf allen Geräten.", "The same on all devices."), time, isLast));
+        if (isLast) return;
+        var cards = new ToggleSwitch { IsChecked = now.Cards };
+        cards.IsCheckedChanged += (_, _) => SaveNotifications(all => all with { Cards = cards.IsChecked == true });
+        _ofThePerson.Children.Add(MatFormFields.SwitchRow(T("Mit den fälligen Karteikarten", "With the cards that are due"), null, cards, isLast: true));
+    }
+
+    private void SaveNotifications(Func<Core.Models.Notifications, Core.Models.Notifications> change) => Run(async () =>
+    {
+        if (Study.Me?.Notifications is not { } now) return;
+        try { await Study.SaveNotificationsAsync(change(now), Left); }
+        // What is shown is what is true, also after a refusal.
+        finally { ShowNotifications(); }
+    });
 
     // ---------------------------------------------------------------------------------------- connections
 

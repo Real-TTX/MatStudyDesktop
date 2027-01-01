@@ -76,10 +76,10 @@ internal sealed class MonthGrid : Grid
             ((Control)next.Round.Parent!).Focus(NavigationMethod.Directional);
             e.Handled = true;
         };
-        var today = events.Where(item => item.IsOn(day)).OrderBy(item => item.Date == item.End && item.Time is not null).ThenBy(item => item.Time).ToList();
+        var today = On(events, day);
         var lines = new FittingLines([.. today.Select(item => Title(item, day))]) { Margin = new Thickness(0, 3, 0, 0) };
         var dots = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsVisible = false };
-        dots.Children.AddRange(today.Select(item => ColourOf(item)).Distinct().Take(4).Select(colour => new Avalonia.Controls.Shapes.Ellipse { Width = 7, Height = 7, Fill = Ui.Colour(colour) }));
+        dots.Children.AddRange(today.Where(item => item.Kind != EntryKind.Free).Select(item => item.Color).Distinct().Take(4).Select(colour => new Avalonia.Controls.Shapes.Ellipse { Width = 7, Height = 7, Fill = Ui.Colour(colour) }));
         _contents.Add((lines, dots));
         var cell = new Border
         {
@@ -97,19 +97,29 @@ internal sealed class MonthGrid : Grid
         return cell;
     }
 
-    private static string? ColourOf(CalendarEntry item) => item.Color;
+    /// <summary>What is on a day, in the order of its lines: days off, what takes the whole day, then by time.</summary>
+    public static List<CalendarEntry> On(IReadOnlyList<CalendarEntry> entries, DateOnly day) => [.. entries.Where(item => item.IsOn(day)).OrderBy(item => item.Kind != EntryKind.Free).ThenBy(item => item.Date == item.End && item.Time is not null).ThenBy(item => item.Time).ThenBy(item => item.Kind != EntryKind.Exam)];
+
+    public static string IconOf(EntryKind kind) => kind switch { EntryKind.Exam => "clipboard", EntryKind.Homework => "check-square", EntryKind.Deadline => "bell", EntryKind.Free => "sun", _ => "calendar" };
 
     private Button Title(CalendarEntry item, DateOnly day)
     {
-        var colour = ColourOf(item);
-        // An event with a time is tinted, one over the whole day is filled: the filled ones are seen first.
-        var isFilled = item.Time is null || item.Date != item.End;
+        // Exams and events over the whole day are filled: they are seen first. The rest is tinted, a day off is quiet.
+        var isFilled = item.Kind == EntryKind.Exam || item.Kind == EntryKind.Event && (item.Time is null || item.Date != item.End);
         var time = item.Date == day && item.Time is { } start ? Words.Time(start) : "";
         var text = new TextBlock { Text = item.Title, FontSize = MatTokens.Type.FsXs, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
         _titles.Add((text, item.Title, time));
         if (isFilled) text.Foreground = Brushes.White;
-        else text.Use(TextBlock.ForegroundProperty, "Mat.Text");
-        var frame = new Border { Background = Ui.Colour(colour, isFilled ? 1 : 0.2), CornerRadius = new CornerRadius(4), Padding = new Thickness(5, 0), Height = 19, Child = text };
+        else text.Use(TextBlock.ForegroundProperty, item.Kind == EntryKind.Free ? "Mat.TextMuted" : "Mat.Text");
+        Control content = text;
+        if (item.Kind is EntryKind.Homework or EntryKind.Deadline)
+        {
+            text.Margin = new Thickness(4, 0, 0, 0);
+            content = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Children = { Ui.Glyph(IconOf(item.Kind), size: 11), text.Cell(0, 1) } };
+        }
+        var frame = new Border { CornerRadius = new CornerRadius(4), Padding = new Thickness(5, 0), Height = 19, Child = content };
+        if (item.Kind == EntryKind.Free) frame.Use(Border.BackgroundProperty, "Mat.Surface3");
+        else frame.Background = Ui.Colour(item.Color, isFilled ? 1 : 0.28);
         var button = new Button { Padding = default, MinHeight = 0, Height = 19, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, IsTabStop = false, Content = frame, Template = new Avalonia.Controls.Templates.FuncControlTemplate<Button>((_, _) => frame) }.Named($"{time} {item.Title}".TrimStart());
         ToolTip.SetTip(button, string.Join('\n', new[] { item.Title, time }.Where(line => line.Length > 0)));
         button.Click += (_, _) =>

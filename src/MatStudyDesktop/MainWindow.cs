@@ -93,6 +93,8 @@ internal sealed class MainWindow : MatWindow
             if (updater is not null) updater.Changed -= OnChanged;
             _page?.Leave();
         };
+        // The first page already shows kept answers, in the words of the person.
+        Words.IsUniversity = core.Study.IsUniversity;
         Go(Place.Today);
         Refresh();
     }
