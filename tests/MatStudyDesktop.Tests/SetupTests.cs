@@ -35,17 +35,24 @@ public sealed class SetupTests : WindowTest
         chip.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
     }
 
+    /// <summary>A picture, and nothing went wrong on the page.</summary>
+    private static async Task Picture(Window window, string name)
+    {
+        await Shot(window, name);
+        Assert.DoesNotContain(window.GetVisualDescendants().OfType<MatInfoBar>(), bar => bar.HasMessage);
+    }
+
     private static async Task WalkAsync(MainWindow window, string prefix)
     {
         async Task Page(string name, Func<Page> make)
         {
             window.Open(Place.Subjects, make);
-            await Shot(window, $"{prefix}-{name}");
+            await Picture(window, $"{prefix}-{name}");
         }
         var terms = window.Core.Study.Me!.Terms;
         window.Go(Place.Subjects);
         await Until(() => window.GetVisualDescendants().OfType<CardGrid>().Any());
-        await Shot(window, prefix + "-subjects");
+        await Picture(window, prefix + "-subjects");
         var subject = await window.Core.Study.AskAsync(window.Core.Study.Subjects());
         await Page("subject", () => new SubjectForm(window, subject[0], () => window.Go(Place.Subjects)));
         await Page("subject-new", () => new SubjectForm(window, null, () => window.Go(Place.Subjects)));
@@ -84,15 +91,15 @@ public sealed class SetupTests : WindowTest
         await ClickChipAsync(window, language == "de" ? "Mathe" : "Maths");
         await HasAsync(window, "Name");
         Assert.Equal(language == "de" ? "1. Halbjahr 2026/27" : "1st term 2026/27", Box(window, "Name").Text);
-        await Shot(window, "40-start");
+        await Picture(window, "40-start");
         await ClickChipAsync(window, language == "de" ? "Studium" : "University");
         await HasAsync(window, language == "de" ? "Vorlesungen von" : "Lectures from");
         Assert.Equal(language == "de" ? "Wintersemester 2026/27" : "Winter semester 2026/27", Box(window, "Name").Text);
-        await Shot(window, "41-start-uni");
+        await Picture(window, "41-start-uni");
         (window.Width, window.Height) = (window.MinWidth, window.MinHeight);
-        await Shot(window, "42-start-uni-narrow");
+        await Picture(window, "42-start-uni-narrow");
         await ClickChipAsync(window, language == "de" ? "Schule" : "School");
-        await Shot(window, "43-start-narrow");
+        await Picture(window, "43-start-narrow");
     }, before: server => server.NotStarted());
 
     [Fact]
@@ -129,7 +136,7 @@ public sealed class SetupTests : WindowTest
         Box(window, "Gewicht").Text = "viel";
         await PressAsync(window, "Speichern");
         await Until(() => Error(window, "Gewicht") == "Bitte eine Zahl eingeben.");
-        await Shot(window, "54-refused");
+        await Picture(window, "54-refused");
         Box(window, "Gewicht").Text = "1,5";
         await PressAsync(window, "Speichern");
         await Until(() => window.Current is SubjectsPage);
@@ -158,12 +165,12 @@ public sealed class SetupTests : WindowTest
     {
         window.Go(Place.Subjects);
         await Says(window, "Noch keine Fächer");
-        await Shot(window, "55-subjects-empty");
+        await Picture(window, "55-subjects-empty");
         await PressAsync(window, "Neues Fach");
         Assert.IsType<SubjectForm>(window.Current);
         window.Open(Place.Subjects, () => new FreeDaysPage(window, () => { }));
         await Says(window, "Noch keine freien Tage");
-        await Shot(window, "56-free-empty");
+        await Picture(window, "56-free-empty");
         await PressAsync(window, "Freie Tage eintragen");
         Assert.IsType<FreeDaysForm>(window.Current);
     }, before: server => server.Empty());
@@ -175,7 +182,7 @@ public sealed class SetupTests : WindowTest
         await PressAsync(window, "Nächstes Halbjahr");
         await Says(window, "2. Halbjahr 2026/27", "1. Halbjahr 9b");
         await Until(() => !window.GetVisualDescendants().OfType<Button>().Any(button => button.IsEffectivelyVisible && Name(button) == "Nächstes Halbjahr"));
-        await Shot(window, "57-terms-two");
+        await Picture(window, "57-terms-two");
         await PressAsync(window, "2. Halbjahr 2026/27 ansehen");
         await Until(() => window.Said[0] == "2. Halbjahr 2026/27" && window.Current is SubjectsPage);
         await Says(window, "Mathe");
@@ -270,7 +277,7 @@ public sealed class SetupTests : WindowTest
         await ClickChipAsync(window, "Vergangene");
         await Until(() => !Texts(window).Contains("Brückentag"));
         Assert.Contains(place.Server.Asked, call => call is { Method: "GET" } && call.Path.StartsWith("free", StringComparison.Ordinal));
-        await Shot(window, "58-free-past");
+        await Picture(window, "58-free-past");
     });
 
     [Fact]

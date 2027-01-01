@@ -51,7 +51,7 @@ internal sealed class StartPage : Page
     private static string[] Common => T("Deutsch, Mathe, Englisch, Französisch, Latein, Spanisch, Biologie, Chemie, Physik, Informatik, Geschichte, Erdkunde, Politik, Kunst, Musik, Sport, Religion, Ethik",
         "Maths, English, German, French, Spanish, Latin, Biology, Chemistry, Physics, Computer science, History, Geography, Politics, Art, Music, PE, Religion, Ethics").Split(", ");
     private readonly KindChoice _kind = new(StudyKind.School);
-    private readonly ContentControl _rest = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch };
+    private readonly Panel _rest = new();
     private Func<Task> _start = () => Task.CompletedTask;
 
     public StartPage(MainWindow window) : base(window, T("Los geht’s", "Start"), T("Alles lässt sich später ändern.", "You can change all of this later."))
@@ -83,7 +83,8 @@ internal sealed class StartPage : Page
         right.Children.Add(Fields.Add("subjects", Pick(T("Weitere Fächer, eins pro Zeile", "More subjects, one per line"), T("Deine Module, eins pro Zeile", "Your modules, one per line")), more));
 
         _start = () => Study.StartAsync(_kind.Kind, term.Input(scale.Chosen, 0.25m, 1, true, null, null), [.. (isUniversity ? [] : chips.Where(chip => chip.IsOn).Select(chip => chip.Content).OfType<TextBlock>().Select(words => words.Text!)).Concat((more.Text ?? "").Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))], Left);
-        _rest.Content = new SideBySide(Rows.Card("calendar", Pick(T("Halbjahr", "Term"), T("Semester", "Semester")), [left]), Rows.Card("book", Pick(T("Fächer", "Subjects"), T("Module", "Modules")), [right]), 680, 0.46, 16);
+        _rest.Children.Clear();
+        _rest.Children.Add(new SideBySide(Rows.Card("calendar", Pick(T("Halbjahr", "Term"), T("Semester", "Semester")), [left]), Rows.Card("book", Pick(T("Fächer", "Subjects"), T("Module", "Modules")), [right]), 680, 0.46, 16));
     }
 }
 
@@ -287,7 +288,8 @@ internal sealed class TermsPage : Page
         var row = GradeViews.Row(Ui.Glyph(isShown ? "check-circle" : "calendar", isShown ? "Mat.AccentText" : "Mat.TextMuted"), item.Name, string.Join(" · ", details), item.Running ? new MatStatePill(T("Läuft", "Running"), "clock", MatTone.Success) : null);
         var open = Rows.Press(row, $"{item.Name}, {string.Join(", ", details)}", () => Window.Open(Place.Subjects, () => new TermForm(Window, item, Here)));
         if (isShown) return open;
-        var show = Ui.Icon("eye", F("{0} ansehen", "Show {0}", item.Name), () => Run(() => Study.ChooseTermAsync(item.Id, Left)));
+        var show = Ui.Link(T("Ansehen", "Show"), () => Run(() => Study.ChooseTermAsync(item.Id, Left))).Named(F("{0} ansehen", "Show {0}", item.Name));
+        show.Margin = new Thickness(0, 0, 10, 0);
         return new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { open, show.Cell(0, 1) } };
     }
 }

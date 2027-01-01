@@ -25,34 +25,41 @@ public sealed class GradesTests : WindowTest
         await PressAsync(window.OwnedWindows[0], answer);
     }
 
+    /// <summary>A picture, and nothing went wrong on the page.</summary>
+    private static async Task Picture(Window window, string name)
+    {
+        await Shot(window, name);
+        Assert.DoesNotContain(window.GetVisualDescendants().OfType<MatInfoBar>(), bar => bar.HasMessage);
+    }
+
     private static async Task WalkAsync(MainWindow window, FakeStudy server, string prefix, bool isStudent)
     {
         window.Go(Place.Grades);
         await Until(() => window.GetVisualDescendants().OfType<CardGrid>().Any());
         if (isStudent) await Until(() => window.GetVisualDescendants().OfType<ProgressBar>().Any());
-        await Shot(window, prefix + "-grades");
+        await Picture(window, prefix + "-grades");
         var study = window.Core.Study;
         var averages = (await study.AskAsync(study.Grades())).Subjects;
         foreach (var (name, item) in new[] { ("target", averages.First(one => one.Target is not null)), ("most", averages.MaxBy(one => one.Count)!), ("none", averages.First(one => one.Count == 0)) })
         {
             window.Open(Place.Grades, () => new SubjectGradesPage(window, item.Subject.Id!.Value, () => window.Go(Place.Grades)));
             await Until(() => Texts(window).Contains(item.Subject.Name));
-            await Shot(window, $"{prefix}-subject-{name}");
+            await Picture(window, $"{prefix}-subject-{name}");
         }
         var subject = await study.AskAsync(study.Subject(averages.MaxBy(one => one.Count)!.Subject.Id!.Value));
         var grades = await study.AskAsync(study.SubjectGrades(subject.Id));
         window.Open(Place.Grades, () => new GradeForm(window, grades.Grades[0], null, null, () => { }));
         await HasAsync(window, T("Notizen", "Notes"));
-        await Shot(window, prefix + "-grade");
+        await Picture(window, prefix + "-grade");
         window.Open(Place.Grades, () => new GradeForm(window, null, subject.Id, null, () => { }));
         await HasAsync(window, T("Notizen", "Notes"));
-        await Shot(window, prefix + "-grade-new");
+        await Picture(window, prefix + "-grade-new");
         window.Open(Place.Grades, () => new WeightsPage(window, subject, () => { }));
-        await Shot(window, prefix + "-weights");
+        await Picture(window, prefix + "-weights");
         if (!isStudent) return;
         window.Open(Place.Grades, () => new DegreePage(window, () => { }));
         await HasAsync(window, T("Wunschnote", "Target grade"));
-        await Shot(window, prefix + "-degree");
+        await Picture(window, prefix + "-degree");
     }
 
     private static string T(string german, string english) => MatLanguage.T(german, english);
@@ -108,7 +115,7 @@ public sealed class GradesTests : WindowTest
         Box(window, "Note").Text = "sehr gut";
         await PressAsync(window, "Speichern");
         await Until(() => Field(window, "Note").Error == "1 bis 6, auch 2+, 2- oder 2-3");
-        await Shot(window, "64-refused");
+        await Picture(window, "64-refused");
         Box(window, "Note").Text = "2+";
         Box(window, "Wofür").Text = "Kopfrechnen";
         Box(window, "Gewicht").Text = "0,5";
@@ -152,7 +159,7 @@ public sealed class GradesTests : WindowTest
         Box(window, "Gewicht").Text = "0,1";
         await PressAsync(window, "Berechnen");
         await Says(window, "Mit einer Note nicht zu schaffen");
-        await Shot(window, "65-need-out-of-reach");
+        await Picture(window, "65-need-out-of-reach");
         Box(window, "Wunschnote").Text = "6";
         await PressAsync(window, "Berechnen");
         await Says(window, "Jede Note reicht");
@@ -218,7 +225,7 @@ public sealed class GradesTests : WindowTest
     {
         window.Open(Place.Grades, () => new SubjectGradesPage(window, IdOf(window, place.Server, "Mathe"), () => { }));
         await Until(() => window.GetVisualDescendants().OfType<MatChart>().Any());
-        await Shot(window, "66-points");
+        await Picture(window, "66-points");
     }, before: server =>
     {
         server.Rows("terms")[0]["scale"] = "points15";
@@ -231,7 +238,7 @@ public sealed class GradesTests : WindowTest
     {
         window.Go(Place.Grades);
         await Says(window, "Noch keine Noten");
-        await Shot(window, "67-empty");
+        await Picture(window, "67-empty");
         place.Server.Rows("subjects").Clear();
         await window.Current!.LoadAsync();
         await Says(window, "Noch keine Fächer");
@@ -244,7 +251,7 @@ public sealed class GradesTests : WindowTest
     {
         window.Go(Place.Grades);
         await Says(window, "noch keine Note", "Ziel setzen");
-        await Shot(window, "68-uni-empty");
+        await Picture(window, "68-uni-empty");
     }, isStudent: true, before: server =>
     {
         server.Rows("grades").Clear();

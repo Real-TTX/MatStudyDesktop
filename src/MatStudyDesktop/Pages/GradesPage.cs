@@ -167,7 +167,7 @@ internal sealed class GradesPage : Page
 
         var cards = new CardGrid(232);
         cards.Children.AddRange(grades.Subjects.Select(Card));
-        var top = new CardGrid(300, 16, 2) { Children = { Average(grades, isEmpty) } };
+        var top = new CardGrid(300, 16, _degree is null ? 1 : 2) { Children = { Average(grades, isEmpty) } };
         if (_degree is { } degree)
         {
             var change = Ui.Link(degree.Goal is null ? T("Ziel setzen", "Set a goal") : T("Ziel ändern", "Change the goal"), () => Window.Open(Place.Grades, () => new DegreePage(Window, Here)));
@@ -180,7 +180,9 @@ internal sealed class GradesPage : Page
     {
         var words = Ui.Text(isEmpty ? T("Trag eine Note ein, dann siehst du deinen Schnitt.", "Enter a grade to see your average.") : Words.Pick(T("Aus den gerundeten Noten deiner Fächer.", "From the rounded grades of your subjects."), T("Aus den bestandenen Modulen.", "From the modules you have passed.")), "MatText.Muted");
         var number = GradeViews.Average(grades.Average, 44, "Mat.AccentText").AtLeft();
-        return Rows.Card("bar-chart", Words.Pick(T("Schnitt", "Average"), T("Dieses Semester", "This semester")), [new StackPanel { Spacing = 2, Margin = new Thickness(10, 0, 10, 8), Children = { number, words } }]);
+        if (Words.IsUniversity) return Rows.Card("bar-chart", T("Dieses Semester", "This semester"), [new StackPanel { Spacing = 2, Margin = new Thickness(10, 0, 10, 8), Children = { number, words } }]);
+        var beside = new StackPanel { Spacing = 2, Margin = new Thickness(18, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Children = { Ui.Text(T("Schnitt", "Average"), "MatText.SectionTitle", wraps: false), words } };
+        return Ui.Card(new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Margin = new Thickness(10, 0), Children = { number, beside.Cell(0, 1) } }, 10);
     }
 
     private Control Card(SubjectAverage item)
@@ -189,11 +191,15 @@ internal sealed class GradesPage : Page
         var name = Ui.Text(item.Subject.Name, wraps: false).Use(TextBlock.ForegroundProperty, "Mat.Text");
         (name.FontWeight, name.Margin, name.VerticalAlignment) = (FontWeight.SemiBold, new Thickness(10, 0), VerticalAlignment.Center);
         var head = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), MinHeight = 36, Children = { dot, name.Cell(0, 1), GradeViews.Average(item.Average, MatTokens.Type.Fs2xl).Cell(0, 2) } };
-        var pills = new WrapPanel { ItemSpacing = 6, LineSpacing = 6, Margin = new Thickness(0, 6, 0, 0), MinHeight = 26 };
+        // A module has more to say: that goes below.
+        var pills = new WrapPanel { ItemSpacing = 6, LineSpacing = 6, MinHeight = 26, Margin = new Thickness(0, Words.IsUniversity ? 6 : 0, 0, 0) };
         pills.Children.AddRange(GradeViews.Pills(item));
         var details = GradeViews.Details(item);
+        var quiet = Ui.Text(details, "MatText.Muted", wraps: false);
+        quiet.VerticalAlignment = VerticalAlignment.Center;
+        Panel below = Words.IsUniversity ? new StackPanel { Children = { quiet, pills } } : new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { quiet, pills.Cell(0, 1) } };
         var words = $"{item.Subject.Name}: {item.Average ?? "–"}, {string.Join(", ", pills.Children.OfType<MatStatePill>().Select(pill => pill.Text).Prepend(details))}";
-        var open = Rows.Press(new StackPanel { Spacing = 2, Children = { head, Ui.Text(details, "MatText.Muted", wraps: false), pills } }, words, () => Window.Open(Place.Grades, () => new SubjectGradesPage(Window, item.Subject.Id!.Value, Here)));
+        var open = Rows.Press(new StackPanel { Spacing = 2, Children = { head, below } }, words, () => Window.Open(Place.Grades, () => new SubjectGradesPage(Window, item.Subject.Id!.Value, Here)));
         return Ui.Card(open, 5);
     }
 }
@@ -297,7 +303,7 @@ internal sealed class SubjectGradesPage : Page
             try
             {
                 if (string.IsNullOrWhiteSpace(target.Text)) throw new FormException("target", T("Bitte ausfüllen.", "Please fill this in."));
-                answer.Content = Answer(await KnownAsync(Study.Need(_id, Typed.Number(weight, "weight") ?? 1, part.Chosen, target.Text)));
+                answer.Content = Answer(await KnownAsync(Study.Need(_id, Typed.Number(weight, "weight") ?? 1, parts.Count > 0 ? part.Chosen : null, target.Text)));
             }
             catch
             {
