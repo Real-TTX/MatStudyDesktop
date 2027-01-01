@@ -12,7 +12,7 @@ internal sealed partial class FakeStudy
         {
             var from = call.Day("from") ?? MondayOf(Today);
             var to = call.Day("to") ?? from.AddDays(6);
-            return to.DayNumber - from.DayNumber > 62 ? Invalid("to", "Höchstens 62 Tage auf einmal.") : Json(Enumerable.Range(0, Math.Max(0, to.DayNumber - from.DayNumber) + 1).Select(step => PlanOf(from.AddDays(step))));
+            return to.DayNumber - from.DayNumber >= 62 ? Invalid("to", "Höchstens 62 Tage auf einmal.") : Json(Enumerable.Range(0, Math.Max(0, to.DayNumber - from.DayNumber) + 1).Select(step => PlanOf(from.AddDays(step))));
         });
         On("GET", "lessons", _ => Json(OfTerm("lessons")));
         On("POST", "lessons", call => SaveLesson(call.Json, null));
