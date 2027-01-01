@@ -52,6 +52,10 @@ public sealed partial class Study(MatStudyApp app) : IDisposable
     public event Action? Changed;
     /// <summary>Another device or somebody of a group has changed something: what is shown may be old.</summary>
     public event Action? ChangedElsewhere;
+    /// <summary>This computer has changed something; the server does not tell it that again.</summary>
+    public event Action? ChangedHere;
+    /// <summary>What the server said instead of who the person is; null once it has answered.</summary>
+    public string? Problem { get; private set; }
 
     public IReadOnlyList<string> Colors => Me?.Colors ?? [];
 
@@ -62,7 +66,7 @@ public sealed partial class Study(MatStudyApp app) : IDisposable
     {
         if (!app.IsConnected)
         {
-            (Me, LastAnswer) = (null, null);
+            (Me, LastAnswer, Problem) = (null, null, null);
             Become(StudyState.NotConnected);
             Changed?.Invoke();
             return;
@@ -70,7 +74,7 @@ public sealed partial class Study(MatStudyApp app) : IDisposable
         app.Kept.CleanUp();
         Me = Kept(AboutMe);
         LastAnswer = app.Kept.Time(AboutMe.Path);
-        State = StudyState.Connecting;
+        (State, Problem) = (StudyState.Connecting, null);
         Changed?.Invoke();
         _listening = new CancellationTokenSource();
         var stop = _listening.Token;
@@ -102,6 +106,7 @@ public sealed partial class Study(MatStudyApp app) : IDisposable
                     pause = TimeSpan.FromSeconds(2);
                     // What happened while there was no line.
                     ChangedElsewhere?.Invoke();
+                    _ = SendAnswersAsync();
                 }, () => _ = OnChangedAsync(cancellationToken), cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { return; }
@@ -128,7 +133,13 @@ public sealed partial class Study(MatStudyApp app) : IDisposable
     public async Task RefreshAsync(CancellationToken cancellationToken = default)
     {
         await _refreshing.WaitAsync(cancellationToken);
-        try { Me = await AskAsync(AboutMe, cancellationToken); }
+        try { (Me, Problem) = (await AskAsync(AboutMe, cancellationToken), null); }
+        catch (StudyException exception)
+        {
+            Problem = exception.Message;
+            Changed?.Invoke();
+            throw;
+        }
         finally { _refreshing.Release(); }
         Changed?.Invoke();
     }
@@ -187,13 +198,22 @@ public sealed partial class Study(MatStudyApp app) : IDisposable
         return (value, isNew);
     }
 
-    private Task SendAsync(HttpMethod method, string path, object? body, CancellationToken cancellationToken) => RunAsync(async client =>
+    private async Task SendAsync(HttpMethod method, string path, object? body, CancellationToken cancellationToken)
     {
-        await client.SendAsync(method, path, body, cancellationToken);
-        return true;
-    });
+        await RunAsync(async client =>
+        {
+            await client.SendAsync(method, path, body, cancellationToken);
+            return true;
+        });
+        ChangedHere?.Invoke();
+    }
 
-    private Task<T> SendAsync<T>(HttpMethod method, string path, object? body, CancellationToken cancellationToken) => RunAsync(client => client.SendAsync<T>(method, path, body, cancellationToken));
+    private async Task<T> SendAsync<T>(HttpMethod method, string path, object? body, CancellationToken cancellationToken)
+    {
+        var answer = await RunAsync(client => client.SendAsync<T>(method, path, body, cancellationToken));
+        ChangedHere?.Invoke();
+        return answer;
+    }
 
     private async Task<T> RunAsync<T>(Func<StudyClient, Task<T>> work)
     {

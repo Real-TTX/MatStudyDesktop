@@ -44,7 +44,8 @@ public sealed class LiveFactAttribute : FactAttribute
 {
     public LiveFactAttribute()
     {
-        if (new[] { "MATSTUDY_SERVER", "MATSTUDY_TOKEN", "MATSTUDY_OTHER_TOKEN", "MATSTUDY_STUDENT_TOKEN" }.Any(name => Environment.GetEnvironmentVariable(name) is not { Length: > 0 })) Skip = "MATSTUDY_SERVER and the tokens name no MatStudy";
+        var missing = new[] { "MATSTUDY_SERVER", "MATSTUDY_TOKEN", "MATSTUDY_OTHER_TOKEN", "MATSTUDY_STUDENT_TOKEN" }.Where(name => Environment.GetEnvironmentVariable(name) is not { Length: > 0 }).ToList();
+        if (missing.Count > 0) Skip = $"no real MatStudy, missing: {string.Join(", ", missing)}";
     }
 }
 

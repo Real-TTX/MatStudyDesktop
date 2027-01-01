@@ -26,6 +26,8 @@ public sealed record AppSettings
     public bool TellsEvening { get; init; } = true;
     /// <summary>The day it was said last.</summary>
     public DateOnly? LastEvening { get; init; }
+    /// <summary>The reminders that were said, and on which day.</summary>
+    public IReadOnlyDictionary<string, DateOnly> Told { get; init; } = new Dictionary<string, DateOnly>();
     public bool UpdatesItself { get; init; } = true;
     public bool IsMenuFolded { get; init; }
     public WindowPlace? Window { get; init; }

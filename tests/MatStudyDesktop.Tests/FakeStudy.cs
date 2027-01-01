@@ -85,6 +85,15 @@ internal sealed partial class FakeStudy : HttpMessageHandler
     public void Confirm() => _isConfirmed = true;
     /// <summary>Somebody else has changed something: everybody who listens hears it.</summary>
     public void Tell() { lock (_gate) foreach (var line in _lines) line.Say("event: changed\ndata: {}\n\n"); }
+    /// <summary>The server ends the lines, as it does every ten minutes.</summary>
+    public void HangUp()
+    {
+        lock (_gate)
+        {
+            foreach (var line in _lines) line.End();
+            _lines.Clear();
+        }
+    }
 
     // ---------------------------------------------------------------------------------------- what the areas use
 
@@ -150,7 +159,7 @@ internal sealed partial class FakeStudy : HttpMessageHandler
     /// <summary>What a server cannot do is not in its features.</summary>
     public void Cannot(string feature) => Me["features"] = new JsonArray([.. Me["features"]!.AsArray().Where(one => one!.GetValue<string>() != feature).Select(one => one!.DeepClone())]);
 
-    private JsonObject MyAnswer()
+    public JsonObject MyAnswer()
     {
         Me["terms"] = new JsonArray([.. Rows("terms").Select(term => term.DeepClone())]);
         return Me;
@@ -249,6 +258,7 @@ internal sealed partial class FakeStudy : HttpMessageHandler
             System.Buffers.BuffersExtensions.Write(_pipe.Writer, Encoding.UTF8.GetBytes(words));
             _ = _pipe.Writer.FlushAsync().AsTask();
         }
+        public void End() => _pipe.Writer.Complete();
         protected override Task<Stream> CreateContentReadStreamAsync() => Task.FromResult(_pipe.Reader.AsStream());
         protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) => throw new NotSupportedException();
         protected override bool TryComputeLength(out long length) { length = 0; return false; }

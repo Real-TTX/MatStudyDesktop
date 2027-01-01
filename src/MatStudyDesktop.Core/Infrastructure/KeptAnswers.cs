@@ -60,22 +60,21 @@ public sealed class KeptAnswers(string folder)
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
     }
 
-    public void Forget(string path)
-    {
-        lock (_gate)
-        {
-            _read.Remove(path);
-            try { File.Delete(FileOf(path)); }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
-        }
-    }
-
     public void Clear()
     {
         lock (_gate)
         {
             _read.Clear();
-            if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+            if (!Directory.Exists(folder)) return;
+            foreach (var file in Directory.GetFiles(folder))
+            {
+                // Another program may hold one for a moment; the others go all the same.
+                for (var attempt = 1; attempt <= 3; attempt++)
+                {
+                    try { File.Delete(file); break; }
+                    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { Thread.Sleep(100); }
+                }
+            }
         }
     }
 

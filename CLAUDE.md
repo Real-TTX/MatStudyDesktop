@@ -9,7 +9,7 @@ The name people see is **MatStudy**; "Desktop" appears only in About and in the 
 
 Stack: .NET 10, C#, **Avalonia 11.3** without XAML, with **MatDesktop** (`src/MatStudyDesktop/MatDesktop` and `src/MatStudyDesktop.Core/MatDesktop`, copies from MatDesign: never edit), SkiaSharp 2.88.
 The interface is `/api/apps/v1` (MatStudy: `docs/APP-API.md`); a change of it begins there. In MatCloud (`StudyHost.Cloud`) the same calls are at `/api/v1/study` and the sign-in is
-MatCloud's own; `StudyClient` is the only place that knows the difference. `ConnectPage.OffersCloud` shows MatCloud once it has MatStudy. `LiveTests` take both (`MATSTUDY_HOST=cloud`).
+MatCloud's own; `StudyClient` is the only place that knows the difference. `ConnectPage.OffersCloud` shows MatCloud once it has MatStudy. The live tests take both (`MATSTUDY_HOST=cloud`).
 
 ## Build, run, test
 
@@ -19,7 +19,7 @@ MatCloud's own; `StudyClient` is the only place that knows the difference. `Conn
   Thursday 2027-01-14, 9:20, its people Anna (a pupil) and Lena (a student, `isStudent: true`).
   - `WindowTests` and the tests of the areas (`<Area>Tests`, base `WindowTest`) open every page in German and English, wide and narrow, and fail for a cut-off button or a word that does not fit.
     `MATSTUDY_SHOTS=<folder>` keeps a picture of every page, `MATSTUDY_SHOTS_THEME=dark` dark ones: look at them after a change of a page. The pictures of the README (`docs/images`) come from there.
-  - `LiveTests` do everything the program can do against a real TEST MatStudy (`MATSTUDY_SERVER`, `MATSTUDY_TOKEN`, `MATSTUDY_OTHER_TOKEN`; tokens from `scripts/test-token.mjs <url> matstudy-desktop`
+  - `<Area>LiveTests` (base `LiveTest`) do everything the program can do against a real TEST MatStudy (`MATSTUDY_SERVER`, `MATSTUDY_TOKEN`, `MATSTUDY_OTHER_TOKEN` and `MATSTUDY_STUDENT_TOKEN` for Lena: without all four they are skipped; tokens from `scripts/test-token.mjs <url> matstudy-desktop`
     of MatStudy). Run them after every change of the interface: the fake only answers what we think a server says.
 - **Setup:** `scripts/check-setup.ps1 <MatStudySetup.exe>` installs and removes for real: only in the CI.
 

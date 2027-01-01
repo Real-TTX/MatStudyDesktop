@@ -67,8 +67,15 @@ public sealed class MatStudyApp : IDisposable
         var client = new StudyClient(_http, server, host, null);
         var start = await client.StartAsync(ComputerName, Version, cancellationToken);
         show(start);
-        DeviceKey? key;
-        while ((key = await client.PollAsync(start.DeviceCode, cancellationToken)) is null) await Task.Delay(TimeSpan.FromSeconds(Math.Max(1, start.Interval)), Time, cancellationToken);
+        DeviceKey? key = null;
+        var (pause, end) = (Math.Max(1, start.Interval), Time.GetUtcNow().AddSeconds(start.ExpiresIn));
+        while (key is null)
+        {
+            try { key = await client.PollAsync(start.DeviceCode, cancellationToken); }
+            // The person is still in the browser: it asks less often and goes on as long as the code is good.
+            catch (Exception exception) when (exception is HttpRequestException or StudyException { IsTooMany: true } && Time.GetUtcNow() < end) { pause = Math.Min(pause * 2, 15); }
+            if (key is null) await Task.Delay(TimeSpan.FromSeconds(pause), Time, cancellationToken);
+        }
         var me = await new StudyClient(_http, server, host, key.Token).SendAsync<Me>(HttpMethod.Get, "me", null, cancellationToken);
         await Study.StopAsync();
         // Another person or another server: nothing of the one before may show up.
@@ -89,7 +96,7 @@ public sealed class MatStudyApp : IDisposable
         await Task.Run(_tokens.Delete, CancellationToken.None);
         (_token, _isLocked) = (null, false);
         Forget();
-        Settings.Update(settings => settings with { Server = "", Host = StudyHost.Own, Account = "", AccountName = "", LastEvening = null });
+        Settings.Update(settings => settings with { Server = "", Host = StudyHost.Own, Account = "", AccountName = "" });
         Study.Start();
     }
 
@@ -97,6 +104,7 @@ public sealed class MatStudyApp : IDisposable
     {
         Kept.Clear();
         Answers.Clear();
+        Settings.Update(settings => settings with { LastEvening = null, Told = new Dictionary<string, DateOnly>() });
     }
 
     public void Dispose()
