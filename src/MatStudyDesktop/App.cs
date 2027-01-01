@@ -91,7 +91,7 @@ public sealed class App : Application
         // What is disabled is quiet; MatDesktop says nothing about these two.
         Quiet(x => x.OfType<ComboBox>().Class(":disabled").Template().OfType<Border>().Name("Background"), new Setter(Border.BackgroundProperty, new DynamicResourceExtension("Mat.Surface2")), new Setter(Border.BorderBrushProperty, new DynamicResourceExtension("Mat.Border")));
         Quiet(x => x.OfType<ComboBox>().Class(":disabled").Template().OfType<ContentControl>(), new Setter(ContentControl.ForegroundProperty, new DynamicResourceExtension("Mat.TextFaint")));
-        Quiet(x => x.OfType<RepeatButton>().Class(":disabled").Template().OfType<ContentPresenter>(), new Setter(ContentPresenter.BackgroundProperty, null), new Setter(ContentPresenter.ForegroundProperty, new DynamicResourceExtension("Mat.TextFaint")));
+        Quiet(x => x.OfType<RepeatButton>().Class(":disabled").Template().OfType<ContentPresenter>(), new Setter(ContentPresenter.BackgroundProperty, null), new Setter(Visual.OpacityProperty, 0.4));
         // The icons of MatStudy that the family of programs does not have (the same file as in the browser).
         using (var icons = Ui.Open("app-icons.svg")) MatSprite.Add(icons);
         MatAppMenu.Install(this, ProductName, about: () => ShowWindow(window => window.Go(Place.About)), settings: () => ShowWindow(window => window.Go(Place.Settings)), quit: Quit);

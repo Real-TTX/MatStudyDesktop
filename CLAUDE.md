@@ -27,21 +27,26 @@ MatCloud's own; `StudyClient` is the only place that knows the difference. `Conn
 
 ```
 src/MatStudyDesktop.Core    no window
-  Business/        MatStudyApp (what one running program shares, connect, disconnect), Study (the connection, live) with its calls in Study.<Area>.cs, Reminders, Updates, Installation, Autostart, LinuxApp, LauncherLink
+  Business/        MatStudyApp (what one running program shares, connect, disconnect), Study (the connection, live) with its calls in Study.<Area>.cs, Reminders, Updates, Installation, Autostart, LinuxApp, LauncherLink,
+                   UsualTerm (the term the start proposes)
   Learning/        which card comes next and when it comes again, worked out here as the server does it; answers.json keeps the answers it has not taken yet
   Server/          StudyClient (the requests, the sign-in of a device, the line for changes)
   Models/          Records (the answers), Inputs (what forms send), Rule (a series), AppSettings
   Infrastructure/  AppPaths, KeptAnswers (every answer as a file for the next start and for the time without a server), TokenStore, JsonFile, FileLog
+  Platform/        ShellLink (shortcuts of Windows)
 src/MatStudyDesktop
-  Program, App (one instance, setup, end), MainWindow (menu, terms, which page), TrayIcon (reminders), Updater, Words (days, times, the words of a school or a university), Ui (short ways to a control)
-  Controls/        Rows (lessons, homework, exams, events as lines), Fields (dates, series, choices), People, Panels (CardGrid, SideBySide, FittingLines), MonthGrid, WeekGrid, PhotoView
-  Pages/           one file per area; Page is the base (asking, saving, errors at their field)
+  Program, App (one instance, setup, end), MainWindow (menu, terms, which page), Memory (days and filters while the window is open), MacDock, TrayIcon (reminders), Updater, Words (days, times, the words of a school or a university), Ui (short ways to a control)
+  Controls/        Rows (lessons, homework, exams, events as lines), Fields (dates, series, choices), People, Panels (CardGrid, SideBySide, FittingLines), MonthGrid, WeekGrid, PhotoView, PhotoField
+  Dialogs/, Setup/ the question before something is lost; the setup of Windows
+  Pages/           one or a few files per area; Page is the base of all, WorkPage of homework and exams, LessonFormPage of the lesson forms
 tests/MatStudyDesktop.Tests  FakeStudy with its answers in FakeStudy.<Area>.cs, Data/ (recorded from a real test server)
 ```
 
 ## Rules
 
 - **Pages ask `Study`, never `StudyClient`** and know nothing of HTTP. `Page` shows the kept answer first and the new one when it comes (`ShowAsync`).
+- **One way in `Page` for what every page does**: `Scroll` shows a body and stays where it was, `OnceAsync` fills a form once, `Foot` gives Back from the constructor on, `Begin` puts the keyboard into a
+  field, `Save`, `Delete`, `Asking` and `Unshare` are its buttons. What is checked off or switched at once is sent without `Left`, which ends with the page.
 - **The server decides who may do what, and it calculates.** `CanEdit`, `IsAdmin`, `CanShare` hide the buttons; a refusal comes with a sentence that is shown as it is, at its field if it names one.
   Averages are shown as they come, never worked out or rounded here. Only the next card is worked out here (`Learning/`, a copy of MatStudy's own).
 - **What a server cannot do is not shown** (`Study.Has`). A word it uses that this program does not know is no error (`StudyClient.WordConverter`).

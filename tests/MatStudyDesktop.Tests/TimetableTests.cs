@@ -393,6 +393,21 @@ public sealed class TimetableTests : WindowTest
     });
 
     [Fact]
+    public Task A_form_that_is_asked_for_twice_is_filled_once() => Run("de", async (place, _, window) =>
+    {
+        var silence = new TaskCompletionSource();
+        place.Server.Silence = silence.Task;
+        var page = new PeriodsPage(window, () => { });
+        window.Open(Place.Timetable, () => page);
+        var again = page.LoadAsync();
+        silence.SetResult();
+        await again;
+        await Until(() => window.GetVisualDescendants().OfType<TimeField>().Any());
+        Assert.Equal(2 * place.Server.Rows("periods").Count, window.GetVisualDescendants().OfType<TimeField>().Count());
+        await Picture(window, "18-times-once");
+    });
+
+    [Fact]
     public Task A_week_that_cannot_be_loaded_says_so() => Run("de", async (place, _, window) =>
     {
         await WeekAsync(window);
