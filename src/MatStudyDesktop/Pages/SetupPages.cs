@@ -84,7 +84,7 @@ internal sealed class StartPage : Page
 
         _start = () => Study.StartAsync(_kind.Kind, term.Input(scale.Chosen, 0.25m, 1, true, null, null), [.. (isUniversity ? [] : chips.Where(chip => chip.IsOn).Select(chip => chip.Content).OfType<TextBlock>().Select(words => words.Text!)).Concat((more.Text ?? "").Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))], Left);
         _rest.Children.Clear();
-        _rest.Children.Add(new SideBySide(Rows.Card("calendar", Pick(T("Halbjahr", "Term"), T("Semester", "Semester")), [left]), Rows.Card("book", Pick(T("Fächer", "Subjects"), T("Module", "Modules")), [right]), 680, 0.46));
+        _rest.Children.Add(new SideBySide(Rows.Card("calendar", Pick(T("Halbjahr", "Term"), T("Semester", "Semester")), [left]), Rows.Card("book", Pick(T("Fächer", "Subjects"), T("Module", "Modules")), [right]), 900));
     }
 }
 
@@ -116,7 +116,7 @@ internal sealed class TermFields : StackPanel
 
     private MatDateField Day(string label, DateOnly? day, string? none = null)
     {
-        var field = new MatDateField(label, none) { MinWidth = 120, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var field = new MatDateField(label, none);
         field.Show(day);
         field.Chosen += _ => Changed?.Invoke();
         return field;
@@ -216,7 +216,7 @@ internal sealed class SubjectForm : Page
             MatFormFields.Pair(Fields.Add("name", T("Name", "Name"), name), Fields.Add("short", T("Kürzel", "Short name"), brief)), Fields.Add("color", T("Farbe", "Colour"), colour), MatFormFields.Pair(teacherField, Fields.Add("room", T("Raum", "Room"), room))
         } };
         if (isUniversity) form.Children.Add(MatFormFields.Pair(Fields.Add("credits", T("ECTS", "Credits"), credits), Fields.Add("maxAttempts", T("Erlaubte Versuche", "Attempts allowed"), attempts)));
-        form.Children.Add(MatFormFields.Pair(Fields.Add("target", T("Wunschnote", "Target grade"), target, Scales.TargetHint(Term.Scale)), Fields.Add("factor", T("Gewicht", "Weight"), factor, T("2 zählt doppelt.", "2 counts twice."))));
+        form.Children.Add(MatFormFields.Pair(Scales.TargetField(Fields, target, Term.Scale), Fields.Add("factor", T("Gewicht", "Weight"), factor, T("2 zählt doppelt.", "2 counts twice."))));
         form.Children.Add(MatFormFields.SwitchRow(Words.Pick(T("Zählt im Gesamtschnitt", "Counts for the overall average"), T("Zählt für die Abschlussnote", "Counts for the final grade")), null, counts, isLast: true));
         if (group.ItemCount > 1) form.Children.Add(Fields.Add("group", T("Teilen mit", "Share with"), group, Words.Pick(T("Vorschlag für neue Hausaufgaben und Arbeiten", "Proposed for new homework and tests"), T("Vorschlag für neue Aufgaben und Prüfungen", "Proposed for new assignments and exams"))));
         form.Children.Add(Fields.Add("notes", T("Notizen", "Notes"), notes));
@@ -236,18 +236,10 @@ internal sealed class SubjectForm : Page
 internal sealed class TermsPage : Page
 {
     private readonly Action _back;
-    private readonly Button _next;
 
     public TermsPage(MainWindow window, Action back) : base(window, Words.Terms)
     {
         _back = back;
-        Frame.AddHeaderButton(_next = Ui.Button("arrow-right", Words.Pick(T("Nächstes Halbjahr", "Next term"), T("Nächstes Semester", "Next semester")), () => Run(async () =>
-        {
-            await Study.NextTermAsync(Left);
-            await LoadAsync();
-        })));
-        _next.IsVisible = false;
-        ToolTip.SetTip(_next, Words.Pick(T("Mit Fächern, Stundenplan und Zeiten, ohne Noten", "With subjects, timetable and lesson times, without grades"), T("Ein leeres Semester gleich nach dem letzten", "An empty semester right after the last one")));
         Frame.AddHeaderButton(Ui.Button("plus", Words.Pick(T("Neues Halbjahr", "New term"), T("Neues Semester", "New semester")), New, isPrimary: true));
         Foot(back);
     }
@@ -261,8 +253,6 @@ internal sealed class TermsPage : Page
     {
         var lines = new StackPanel();
         lines.Children.AddRange(Enumerable.Reverse(terms).Select(Line));
-        // The server refuses it while the last one has not begun.
-        _next.IsVisible = terms[^1].Start <= Words.Today;
         var kind = new KindChoice(Words.IsUniversity ? StudyKind.University : StudyKind.School);
         kind.Chosen += chosen => Run(async () =>
         {
@@ -299,7 +289,7 @@ internal sealed class TermForm : Page
     private readonly Term? _item;
     private readonly Action _back;
 
-    public TermForm(MainWindow window, Term? item, Action back) : base(window, item?.Name ?? Words.Pick(T("Neues Halbjahr", "New term"), T("Neues Semester", "New semester")))
+    public TermForm(MainWindow window, Term? item, Action back) : base(window, item is null ? Words.Pick(T("Neues Halbjahr", "New term"), T("Neues Semester", "New semester")) : Words.Pick(T("Halbjahr bearbeiten", "Edit term"), T("Semester bearbeiten", "Edit semester")))
     {
         (_item, _back) = (item, back);
         Foot(back);
@@ -416,9 +406,11 @@ internal sealed class FreeDaysPage : Page
         Scroll(Ui.Card(lines, 10));
     }
 
+    public static string Days(FreeDays item) => item.Start == item.End ? Words.ShortDay(item.Start) : $"{Words.ShortDay(item.Start)} – {Words.ShortDay(item.End)}";
+
     private Control Line(FreeDays item)
     {
-        var days = item.Start == item.End ? Words.ShortDay(item.Start) : $"{Words.ShortDay(item.Start)} – {Words.ShortDay(item.End)}";
+        var days = Days(item);
         var row = Ui.Row(Ui.Glyph("sun"), item.Name, days, item.Start <= Words.Today && Words.Today <= item.End ? new MatStatePill(T("Jetzt", "Now"), "sun", MatTone.Success) : Ui.Glyph("chevron-right", size: 16));
         return Rows.Press(row, $"{item.Name}, {days}", () => Open(item));
     }
@@ -442,16 +434,23 @@ internal sealed class FreeDaysForm : Page
             before = to;
         };
 
-        Task SaveAsync() => Study.SaveFreeAsync(item?.Id, new FreeInput(name.Text ?? "", first.Value!.Value, last.Value), Left);
+        Task<FreeDays> SaveAsync() => Study.SaveFreeAsync(item?.Id, new FreeInput(name.Text ?? "", first.Value!.Value, last.Value), Left);
         Scroll(new StackPanel { Spacing = 16, Children = { Fields.Add("name", T("Name", "Name"), name), MatFormFields.Pair(Fields.Add("start", T("Erster Tag", "First day"), first), Fields.Add("end", T("Letzter Tag", "Last day"), last)) } });
-        Frame.SetFooter(item is null
-            ? MatPage.FormActions(Save(SaveAsync, back), Back(back), null, Ui.Button("plus", T("Speichern und weiter", "Save and next"), () => Run(async () =>
+        var save = Save(SaveAsync, back);
+        if (item is null)
+        {
+            var next = Save(async () =>
             {
-                await SaveAsync();
-                name.Text = "";
-                name.Focus();
-            })))
-            : MatPage.FormActions(Save(SaveAsync, back), Back(back), Delete(T("Freie Tage löschen", "Delete days off"), F("„{0}“ löschen?", "Delete “{0}”?", item.Name), () => Study.DeleteFreeAsync(item.Id, Left), back)));
-        if (item is null) Begin(name);
+                var sent = name.Text;
+                var saved = await SaveAsync();
+                // Somebody may have typed the next one meanwhile.
+                if (name.Text == sent) name.Text = "";
+                Frame.Message.Show(F("{0}, {1} ist eingetragen.", "{0}, {1} is entered.", saved.Name, FreeDaysPage.Days(saved)), MatInfoSeverity.Success);
+            }, () => name.Focus(), T("Speichern und weiter", "Save and next"), "plus");
+            (next.IsDefault, next.Theme) = (false, null);
+            Frame.SetFooter(MatPage.FormActions(save, next, null, Back(back)));
+            Begin(name);
+        }
+        else Frame.SetFooter(MatPage.FormActions(save, Back(back), Delete(T("Freie Tage löschen", "Delete days off"), F("„{0}“ löschen?", "Delete “{0}”?", item.Name), () => Study.DeleteFreeAsync(item.Id, Left), back)));
     }
 }

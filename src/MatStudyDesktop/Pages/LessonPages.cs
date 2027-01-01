@@ -13,6 +13,7 @@ internal static class LessonWords
 {
     public static string Add => Words.Pick(T("Stunde eintragen", "Add lesson"), T("Veranstaltung eintragen", "Add class"));
     public static string Edit => Words.Pick(T("Stunde bearbeiten", "Edit lesson"), T("Veranstaltung bearbeiten", "Edit class"));
+    public static string Delete => Words.Pick(T("Stunde löschen", "Delete lesson"), T("Veranstaltung löschen", "Delete class"));
     public static string Extra => Words.Pick(T("Zusätzliche Stunde", "Extra lesson"), T("Zusätzlicher Termin", "Extra class"));
     public static string Times => Words.Pick(T("Stundenzeiten", "Lesson times"), T("Zeitblöcke", "Time slots"));
     public static string Period(int number) => Words.Pick(F("{0}. Stunde", "Period {0}", number), F("Block {0}", "Slot {0}", number));
@@ -28,7 +29,7 @@ internal sealed class WhenField : Grid
     private readonly Choice<int?> _from, _to;
     private readonly TimeField _start, _end;
     private readonly Control _last, _own;
-    private TimeOnly? _before;
+    private TimeOnly _before;
 
     public WhenField(MatFormFields fields, IReadOnlyList<Period> periods, TimeOnly start, TimeOnly end)
     {
@@ -51,14 +52,8 @@ internal sealed class WhenField : Grid
             if (_from.Chosen is { } number && _to.Chosen <= number) _to.Choose(null);
             Show();
         };
-        // The lesson keeps its length.
         _before = start;
-        _start.LostFocus += (_, _) =>
-        {
-            if (_start.Time is not { } now) return;
-            if (_before is { } was && _end.Time is { } till && now != was && till > was && now.ToTimeSpan() + (till - was) < TimeSpan.FromDays(1)) _end.Text = Words.Time(now.Add(till - was));
-            _before = now;
-        };
+        _start.LostFocus += (_, _) => MoveEnd();
         Show();
     }
 
@@ -71,8 +66,18 @@ internal sealed class WhenField : Grid
         get
         {
             if (_from.Chosen is { } number) return (_periods.First(period => period.Number == number).Start, _periods.First(period => period.Number == (_to.Chosen ?? number)).End);
+            // Enter saves from within the field.
+            MoveEnd();
             return (_start.Time ?? throw new FormException("start", T("Gib eine Uhrzeit ein, zum Beispiel 08:00.", "Enter a time, for example 08:00.")), _end.Time ?? throw new FormException("end", T("Gib eine Uhrzeit ein, zum Beispiel 08:45.", "Enter a time, for example 08:45.")));
         }
+    }
+
+    /// <summary>With another start the lesson keeps its length.</summary>
+    private void MoveEnd()
+    {
+        if (_start.Time is not { } now) return;
+        if (_end.Time is { } till && now != _before && till > _before && now.ToTimeSpan() + (till - _before) < TimeSpan.FromDays(1)) _end.Text = Words.Time(now.Add(till - _before));
+        _before = now;
     }
 
     private void Show() => (_last.IsVisible, _own.IsVisible) = (_from.Chosen is not null, _from.Chosen is null);
@@ -181,7 +186,7 @@ internal sealed class LessonPage : LessonFormPage
         var item = _lesson;
         // From this day on only when there are days before it.
         DateOnly? from = item is not null && _day > Term.Start && _day <= Term.End ? _day : null;
-        var scope = new Choice<bool>(T("Ändern", "Change"), [(true, F("Ab {0}", "From {0} on", Words.ShortDay(_day))), (false, T("Immer", "Always"))], from is not null);
+        var scope = new Choice<bool>(T("Gilt für", "Applies to"), [(true, F("Ab {0}", "From {0} on", Words.ShortDay(_day))), (false, T("Immer", "Always"))], from is not null);
         var subject = new Choice<long?>(Words.Subject, [.. Subjects.Select(one => ((long?)one.Id, one.Name)), (null, Words.NewSubject + " …")], item?.Subject ?? Subjects.FirstOrDefault()?.Id) { IsTextSearchEnabled = true };
         if (item is null && Subjects.Count > 0) Unchosen(subject);
         var name = new TextBox { MaxLength = 80 };
@@ -199,7 +204,7 @@ internal sealed class LessonPage : LessonFormPage
         last.Show(item?.To);
 
         var form = new StackPanel { Spacing = 16 };
-        if (from is not null) form.Children.Add(Fields.Add("fromDay", T("Ändern", "Change"), scope));
+        if (from is not null) form.Children.Add(Fields.Add("fromDay", T("Gilt für", "Applies to"), scope));
         var newSubject = Fields.Add("newSubject", Words.NewSubject, name);
         form.Children.Add(MatFormFields.Pair(Subjects.Count > 0 ? Fields.Add("subject", Words.Subject, subject) : newSubject, Fields.Add("weekday", T("Wochentag", "Weekday"), weekday)));
         if (Subjects.Count > 0) form.Children.Add(newSubject);
@@ -267,10 +272,10 @@ internal sealed class LessonPage : LessonFormPage
             Frame.SetFooter(MatPage.FormActions(save, next, null, Back(GoBack)));
             Begin(Subjects.Count > 0 ? (Control)subject : name);
         }
-        else Frame.SetFooter(MatPage.FormActions(save, Back(GoBack), Ui.Danger("trash", T("Löschen", "Delete"), async () =>
+        else Frame.SetFooter(MatPage.FormActions(save, Back(GoBack), Ui.Danger("trash", LessonWords.Delete, async () =>
         {
             var day = scope.Chosen ? from : null;
-            if (await ConfirmDialog.AskAsync(Window, Words.Pick(T("Stunde löschen?", "Delete lesson?"), T("Veranstaltung löschen?", "Delete class?")), day is { } since ? F("Ab {0} steht sie nicht mehr im Stundenplan.", "From {0} on it is not in the timetable any more.", Words.ShortDay(since)) : T("Sie verschwindet ganz aus dem Stundenplan.", "It disappears from the whole timetable."), T("Löschen", "Delete"), isDestructive: true)
+            if (await ConfirmDialog.AskAsync(Window, LessonWords.Delete + "?", day is { } since ? F("Ab {0} steht sie nicht mehr im Stundenplan.", "From {0} on it is not in the timetable any more.", Words.ShortDay(since)) : T("Sie verschwindet ganz aus dem Stundenplan.", "It disappears from the whole timetable."), T("Löschen", "Delete"), isDestructive: true)
                 && await TryAsync(() => Study.DeleteLessonAsync(item.Id, day, Left))) _done();
         })));
     }
@@ -362,9 +367,12 @@ internal sealed class SlotPage : Page
         if (_slot.Lesson is { } lesson)
         {
             List<Control> day = [];
+            // One that was moved stays moved, whatever else is different: its form has the day too.
+            var isMoved = _slot.State == SlotState.MovedHere;
             if (_slot.State != SlotState.Cancelled) day.Add(Way("x-circle", T("Entfällt", "Cancelled"), T("Nur dieses eine Mal", "Only this one time"), () => Run(() => CancelAsync(lesson, plan))));
-            day.Add(Way("edit", T("Etwas ist anders", "Something is different"), Words.Pick(T("Raum, Zeit, Lehrkraft, Fach", "Room, time, teacher, subject"), T("Raum, Zeit, Dozent/in, Modul", "Room, time, lecturer, module")), () => Change(ChangeKind.Changed, plan)));
-            day.Add(Way("repeat", T("Verschieben", "Move"), T("Auf einen anderen Tag oder eine andere Zeit", "To another day or time"), () => Change(ChangeKind.Moved, plan)));
+            day.Add(Way("edit", T("Etwas ist anders", "Something is different"), isMoved ? Words.Pick(T("Tag, Zeit, Raum, Lehrkraft", "Day, time, room, teacher"), T("Tag, Zeit, Raum, Dozent/in", "Day, time, room, lecturer"))
+                : Words.Pick(T("Raum, Zeit, Lehrkraft, Fach", "Room, time, teacher, subject"), T("Raum, Zeit, Dozent/in, Modul", "Room, time, lecturer, module")), () => Change(isMoved ? ChangeKind.Moved : ChangeKind.Changed, plan)));
+            if (!isMoved) day.Add(Way("repeat", T("Verschieben", "Move"), T("Auf einen anderen Tag oder eine andere Zeit", "To another day or time"), () => Change(ChangeKind.Moved, plan)));
             if (_slot.Change is { } change) day.Add(Way("undo", T("Wieder wie geplant", "As planned again"), T("Nimmt die Änderung zurück", "Takes the change back"), () => Run(async () =>
             {
                 await Study.UndoChangeAsync(change, Left);
@@ -417,10 +425,10 @@ internal sealed class ChangePage : LessonFormPage
 
     /// <param name="planned">The subject of the plan: homework is due with that one.</param>
     /// <param name="done">Where it goes on once it is saved.</param>
-    public ChangePage(MainWindow window, Slot slot, ChangeKind kind, long? planned, Action back, Action done) : base(window, kind == ChangeKind.Moved ? F("{0} verschieben", "Move {0}", slot.Subject.Name) : F("{0}: Was ist anders?", "{0}: what is different?", slot.Subject.Name), back)
+    public ChangePage(MainWindow window, Slot slot, ChangeKind kind, long? planned, Action back, Action done) : base(window, kind == ChangeKind.Moved && slot.State != SlotState.MovedHere ? F("{0} verschieben", "Move {0}", slot.Subject.Name) : F("{0}: Was ist anders?", "{0}: what is different?", slot.Subject.Name), back)
     {
         (_slot, _kind, _planned, _done) = (slot, kind, planned, done);
-        Frame.Subtitle = $"{Words.LongDay(slot.PlannedDate)}, {Words.Times(slot.Start, slot.End)}";
+        Frame.Subtitle = $"{Words.LongDay(slot.Date)}, {Words.Times(slot.Start, slot.End)}";
     }
 
     protected override void Draw()
@@ -462,13 +470,15 @@ internal sealed class ExtraLessonPage : LessonFormPage
 
     protected override void Draw()
     {
-        var subject = CommonChoices.Subject(Subjects, _slot?.Subject.Id, null);
+        var subject = CommonChoices.Subject(Subjects, _slot?.Subject.Id, null, _slot?.Subject);
         if (_slot is null) Unchosen(subject);
         var day = new MatDateField(T("Tag", "Day"));
         day.Show(_day);
         var (start, end) = _slot is { } there ? (there.Start, there.End) : Proposed(null);
         var when = new WhenField(Fields, Periods, start, end);
-        var (room, teacher, where) = Where(_slot?.Room, _slot?.Teacher);
+        // The day names the room and the teacher of the subject too; typed in they would stay with another subject.
+        var own = Subjects.Find(one => one.Id == _slot?.Subject.Id);
+        var (room, teacher, where) = Where(_slot?.Room == own?.Room ? null : _slot?.Room, _slot?.Teacher == own?.Teacher ? null : _slot?.Teacher);
         Propose(subject, room, teacher);
         var kind = KindOf(_slot?.Kind);
         var note = new TextBox { Text = _slot?.Note ?? "", MaxLength = 200 };
@@ -563,14 +573,23 @@ internal sealed class PeriodsPage : Page
 
     private Task SaveAsync()
     {
-        List<Period> periods = [];
+        List<(string Field, Period Period)> periods = [];
         foreach (var (line, number, start, end) in _rows)
         {
             var field = MatFormFields.GetField(line)!;
             if (NumberOf(number) is not { } which) throw new FormException(field, T("Gib eine Nummer ein.", "Enter a number."));
             if (start.Time is not { } from || end.Time is not { } to) throw new FormException(field, T("Gib zwei Uhrzeiten ein, zum Beispiel 08:00 und 08:45.", "Enter two times, for example 08:00 and 08:45."));
-            periods.Add(new Period(which, from, to));
+            periods.Add((field, new Period(which, from, to)));
         }
-        return Study.SavePeriodsAsync(periods, Left);
+        // The server says the same, but not about which line.
+        Period? above = null;
+        foreach (var (field, period) in periods.OrderBy(one => one.Period.Number))
+        {
+            if (period.Number == above?.Number) throw new FormException(field, T("Diese Nummer gibt es zweimal.", "This number is there twice."));
+            if (period.End <= period.Start) throw new FormException(field, T("Das Ende muss nach dem Anfang liegen.", "The end must be after the beginning."));
+            if (period.Start < above?.End) throw new FormException(field, T("Beginnt, bevor die davor endet.", "Begins before the one above ends."));
+            above = period;
+        }
+        return Study.SavePeriodsAsync([.. periods.Select(one => one.Period)], Left);
     }
 }

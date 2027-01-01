@@ -123,6 +123,10 @@ public sealed class TimetableTests : WindowTest
         await Shot(window, "22-side-by-side");
         Narrow(window);
         await Shot(window, "22-side-by-side-narrow");
+        // It scrolls now, and the bar has room beside the last day.
+        var (scroll, last) = (window.GetVisualDescendants().OfType<WeekGrid>().First().GetVisualDescendants().OfType<ScrollViewer>().First(), window.GetVisualDescendants().OfType<Button>().First(button => Name(button)?.StartsWith("Samstag, 16. Januar 2027, Sport", StringComparison.Ordinal) == true));
+        Assert.True(scroll.Extent.Height > scroll.Viewport.Height);
+        Assert.True(last.TranslatePoint(new Point(last.Bounds.Width, 0), scroll)!.Value.X <= scroll.Bounds.Width - 14);
     });
 
     [Fact]
@@ -197,13 +201,45 @@ public sealed class TimetableTests : WindowTest
         await PressAsync(window, "Speichern");
         await Until(() => Refusal(window, "start")?.StartsWith("Gib eine Uhrzeit ein", StringComparison.Ordinal) == true);
         TimeBox(window, "Von").Text = "1610";
-        TimeBox(window, "Bis").Text = "16:55";
         await PressAsync(window, "Speichern");
         await Until(() => window.Current is TimetablePage);
         var sent = JsonNode.Parse(Sent(place, "PUT", "lessons/14/changes/2027-01-13")!)!.AsObject();
         Assert.Equal(("moved", "2027-01-13", "16:10", "16:55"), (sent.Text("kind"), sent.Text("newDate"), sent.Text("start"), sent.Text("end")));
         await Says(window, "16:10");
         await Shot(window, "33-moved");
+    });
+
+    [Fact]
+    public Task A_lesson_that_was_moved_gets_another_room_and_stays_on_its_new_day() => Run("de", async (place, _, window) =>
+    {
+        var day = new DateOnly(2027, 1, 19);
+        Assert.Equal(SlotState.MovedHere, On(place.Server, day, "Mathe").State);
+        await OpenAsync(window, () => new SlotPage(window, On(place.Server, day, "Mathe"), () => window.Go(Place.Timetable)));
+        await PressAsync(window, "Etwas ist anders");
+        await Until(() => window.Current is ChangePage);
+        await Ready(window, "Raum");
+        await Shot(window, "34-moved-change");
+        Field(window, "Raum").Text = "Aula";
+        await PressAsync(window, "Speichern");
+        await Until(() => window.Current is TimetablePage);
+        Assert.Equal((SlotState.MovedHere, "Aula"), (On(place.Server, day, "Mathe").State, On(place.Server, day, "Mathe").Room));
+    });
+
+    [Fact]
+    public Task Enter_in_the_start_saves_the_lesson_with_its_length() => Run("de", async (place, _, window) =>
+    {
+        await OpenAsync(window, () => new LessonPage(window, null, FakeStudy.Today, null, () => window.Go(Place.Timetable)));
+        Choose(window, "Fach", "Musik");
+        Choose(window, "Stunde", "Eigene Zeit");
+        await Ready(window, "Von");
+        var start = TimeBox(window, "Von").GetVisualDescendants().OfType<TextBox>().First();
+        start.Focus();
+        start.SelectAll();
+        window.KeyTextInput("17:15");
+        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        await Until(() => window.Current is TimetablePage);
+        var sent = JsonNode.Parse(Sent(place, "POST", "lessons")!)!.AsObject();
+        Assert.Equal(("17:15", "18:00"), (sent.Text("start"), sent.Text("end")));
     });
 
     [Fact]
@@ -219,8 +255,16 @@ public sealed class TimetableTests : WindowTest
         await PressAsync(window, "7. Stunde entfernen");
         TimeBox(window, "2. Stunde, von").Text = "8:40";
         await PressAsync(window, "Speichern");
-        await Until(() => Refusal(window, "periods") == "Beginnt, bevor die davor endet.");
+        await Until(() => Refusal(window, "row2") == "Beginnt, bevor die davor endet.");
         await Shot(window, "41-times-refused");
+        TimeBox(window, "2. Stunde, von").Text = "9:40";
+        await PressAsync(window, "Speichern");
+        await Until(() => Refusal(window, "row2") == "Das Ende muss nach dem Anfang liegen.");
+        TimeBox(window, "2. Stunde, von").Text = "8:50";
+        Boxes(window).First(box => Name(box) == "Nummer 2").Text = "1";
+        await PressAsync(window, "Speichern");
+        await Until(() => Refusal(window, "row2") == "Diese Nummer gibt es zweimal.");
+        Boxes(window).First(box => Name(box) == "Nummer 2").Text = "2";
         TimeBox(window, "2. Stunde, von").Text = "";
         await PressAsync(window, "Speichern");
         await Until(() => Refusal(window, "row2")?.StartsWith("Gib zwei Uhrzeiten ein", StringComparison.Ordinal) == true);
@@ -301,7 +345,7 @@ public sealed class TimetableTests : WindowTest
         var day = new DateOnly(2027, 1, 20);
         await OpenAsync(window, () => new SlotPage(window, On(place.Server, day, "Latein"), () => window.Go(Place.Timetable)));
         await PressAsync(window, "Stunde bearbeiten");
-        await Until(() => window.Current is LessonPage && window.GetVisualDescendants().OfType<ComboBox>().Any(box => Name(box) == "Ändern"));
+        await Until(() => window.Current is LessonPage && window.GetVisualDescendants().OfType<ComboBox>().Any(box => Name(box) == "Gilt für"));
         await Shot(window, "50-edit");
         Narrow(window);
         await Shot(window, "50-edit-narrow");
@@ -314,9 +358,9 @@ public sealed class TimetableTests : WindowTest
 
         await OpenAsync(window, () => new SlotPage(window, On(place.Server, day, "Latein"), () => window.Go(Place.Timetable)));
         await PressAsync(window, "Stunde bearbeiten");
-        await Until(() => window.Current is LessonPage && window.GetVisualDescendants().OfType<ComboBox>().Any(box => Name(box) == "Ändern"));
-        Choose(window, "Ändern", "Immer");
-        await PressAsync(window, "Löschen");
+        await Until(() => window.Current is LessonPage && window.GetVisualDescendants().OfType<ComboBox>().Any(box => Name(box) == "Gilt für"));
+        Choose(window, "Gilt für", "Immer");
+        await PressAsync(window, "Stunde löschen");
         await AnswerAsync(window, "Löschen");
         await Until(() => window.Current is TimetablePage);
         Assert.Contains(place.Server.Asked, one => one.Method == "DELETE" && one.Path.StartsWith("lessons/", StringComparison.Ordinal) && !one.Path.Contains("fromDay", StringComparison.Ordinal));
@@ -349,6 +393,31 @@ public sealed class TimetableTests : WindowTest
         await Until(() => window.Current is TimetablePage);
         Assert.DoesNotContain(place.Server.PlanOf(FakeStudy.Today).Objects("lessons"), slot => slot.Text("state") == "extra");
     });
+
+    [Fact]
+    public Task An_extra_lesson_opens_from_the_start_and_takes_the_room_of_another_subject() => Run("de", async (place, _, window) =>
+    {
+        await PressAsync(window, "14:00 – 14:45 Physik, Ph 2, Herr Thal");
+        await Until(() => window.Current is SlotPage);
+        await PressAsync(window, "Bearbeiten");
+        await Until(() => window.Current is ExtraLessonPage);
+        await Ready(window, "Raum");
+        Assert.Equal(("", "Ph 2"), (Field(window, "Raum").Text, Field(window, "Raum").Watermark));
+        Choose(window, "Fach", "Musik");
+        Assert.Equal(("Aula", "Herr Klein"), (Field(window, "Raum").Watermark, Field(window, "Lehrkraft").Watermark));
+        await PressAsync(window, "Speichern");
+        await Until(() => window.Current is TodayPage);
+        var sent = JsonNode.Parse(Sent(place, "PUT", "changes/90")!)!.AsObject();
+        Assert.Equal((9L, null, null), (sent.Id("subject"), sent.Text("room"), sent.Text("teacher")));
+    }, before: server => server.Rows("changes").Add(new JsonObject { ["id"] = 90, ["kind"] = "extra", ["date"] = "2027-01-14", ["start"] = "14:00", ["end"] = "14:45", ["subject"] = 6, ["lessonKind"] = "lesson" }));
+
+    [Fact]
+    public Task An_extra_lesson_keeps_its_subject_while_another_term_is_looked_at() => Run("de", async (place, _, window) =>
+    {
+        await OpenAsync(window, () => new ExtraLessonPage(window, new(2027, 1, 22), On(place.Server, new(2027, 1, 22), "Physik"), () => window.Go(Place.Timetable)));
+        Assert.Equal(["Astronomie", "Physik"], Box(window, "Fach").Items.OfType<string>());
+        Assert.Equal("Physik", Box(window, "Fach").SelectedItem);
+    }, before: server => server.Me["term"] = server.AddEarlierTerm());
 
     [Fact]
     public Task A_university_has_its_words_kinds_and_days_of_lectures() => Run("de", async (place, _, window) =>

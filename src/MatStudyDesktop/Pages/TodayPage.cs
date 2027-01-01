@@ -60,7 +60,7 @@ internal sealed class TodayPage : Page
 
     private void ToToday() => Window.Go(Place.Today);
     private void Open(Place place, Func<Page> make) => Window.Open(place, make);
-    private void Open(Slot slot) => Open(Place.Timetable, () => slot.Lesson is null ? new ExtraLessonPage(Window, slot.Date, slot, ToToday) : new SlotPage(Window, slot, ToToday));
+    private void Open(Slot slot) => Open(Place.Timetable, () => new SlotPage(Window, slot, ToToday));
 
     // ---------------------------------------------------------------------------------------- the clock
 

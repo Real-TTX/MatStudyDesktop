@@ -96,9 +96,10 @@ public sealed class GradesTests : WindowTest
         FormBox(window, "Note").Text = "sehr gut";
         await PressAsync(window, "Speichern");
         await Until(() => FormField(window, "Note").Error == "1 bis 6, auch 2+, 2- oder 2-3");
+        Assert.Null(FormField(window, "Note").Hint);
         await Picture(window, "64-refused");
         FormBox(window, "Note").Text = "2+";
-        Assert.Null(FormField(window, "Note").Error);
+        Assert.Equal((null, "1 bis 6, auch 2+, 2- oder 2-3"), (FormField(window, "Note").Error, FormField(window, "Note").Hint));
         FormBox(window, "Wofür").Text = "Kopfrechnen";
         FormBox(window, "Gewicht").Text = "0,5";
         await PressAsync(window, "Speichern");
@@ -129,6 +130,40 @@ public sealed class GradesTests : WindowTest
         await Until(() => window.Current is GradesPage);
         var made = place.Server.Rows("grades")[^1];
         Assert.Equal((maths, 777L, "2027-01-11", 3.5m), (made.Id("subject")!.Value, made.Id("exam")!.Value, made.Text("date"), made.Number("number")!.Value));
+    });
+
+    [Fact]
+    public Task An_exam_of_an_earlier_term_gets_its_grade_there() => Run("de", async (place, app, window) =>
+    {
+        var subject = place.Server.Rows("subjects").Find(row => row.Text("name") == "Astronomie")!;
+        var exam = new Exam(777, new SubjectName(subject.Id("id"), "Astronomie", "As", "#000000"), "Planeten", ExamKind.Written, new(2026, 7, 20), null, null, null, null, [], null, null, false, null, null, true);
+        window.Open(Place.Exams, () => new GradeForm(window, null, null, exam, () => window.Go(Place.Grades)));
+        await HasAsync(window, "Note");
+        Assert.Equal(("Astronomie", "0 bis 15 Punkte"), (((ComboBox)FormField(window, "Fach").Content!).SelectedItem, FormField(window, "Note").Hint));
+        await Picture(window, "69-earlier-term");
+        FormBox(window, "Note").Text = "12";
+        await PressAsync(window, "Speichern");
+        await Until(() => window.Current is GradesPage);
+        Assert.Equal((subject.Id("id"), 777L), (place.Server.Rows("grades")[^1].Id("subject"), place.Server.Rows("grades")[^1].Id("exam")));
+    }, before: server => server.AddEarlierTerm());
+
+    [Fact]
+    public Task Of_two_questions_what_is_needed_the_last_one_is_answered() => Run("de", async (place, _, window) =>
+    {
+        window.Open(Place.Grades, () => new SubjectGradesPage(window, IdOf(window, place.Server, "Mathe"), () => { }));
+        await HasAsync(window, "Wunschnote");
+        var silence = new TaskCompletionSource();
+        place.Server.Silence = silence.Task;
+        (FormBox(window, "Wunschnote").Text, FormBox(window, "Gewicht").Text) = ("1", "0,1");
+        await PressAsync(window, "Berechnen");
+        place.Server.Silence = Task.CompletedTask;
+        FormBox(window, "Wunschnote").Text = "6";
+        await PressAsync(window, "Berechnen");
+        await Says(window, "Jede Note reicht");
+        silence.SetResult();
+        await Until(() => place.Server.Asked.Any(call => call.Path.Contains("target=1", StringComparison.Ordinal)));
+        await Shot(window, "65-need-two");
+        await Says(window, "Jede Note reicht");
     });
 
     [Fact]

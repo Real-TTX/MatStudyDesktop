@@ -136,6 +136,16 @@ internal sealed partial class FakeStudy
         return subject;
     }
 
+    /// <summary>A term before this one with other grades and one subject, Astronomie.</summary>
+    /// <returns>Its id.</returns>
+    public long AddEarlierTerm()
+    {
+        var term = Rows("terms")[0].DeepClone().AsObject().With(new JsonObject { ["id"] = New(), ["name"] = "2. Halbjahr 8b", ["start"] = "2026-02-01", ["end"] = "2026-07-31", ["scale"] = "points15", ["running"] = false });
+        Rows("terms").Insert(0, term);
+        AddSubject(new JsonObject { ["name"] = "Astronomie" }, term.Id("id")!.Value);
+        return term.Id("id")!.Value;
+    }
+
     /// <summary>The subject in everything that names it.</summary>
     private void Rename(long id, JsonNode? name)
     {

@@ -31,8 +31,18 @@ internal static class Scales
         "ch61" => T("1 bis 6, auch 4,5 oder 4,25", "1 to 6, also 4.5 or 4.25"), _ => T("1 bis 6, auch 2+, 2- oder 2-3", "1 to 6, also 2+, 2- or 2-3")
     };
 
+    /// <summary>A field with what it takes below it. The server refuses anything else with the same words: then they stand there once.</summary>
+    public static MatFormField Field(MatFormFields fields, string field, string label, TextBox box, string hint)
+    {
+        var made = fields.Add(field, label, box, hint);
+        made.PropertyChanged += (_, e) => { if (e.Property == MatFormField.ErrorProperty) made.Hint = made.Error == hint ? null : hint; };
+        return made;
+    }
+
+    public static MatFormField TargetField(MatFormFields fields, TextBox target, string scale) => Field(fields, "target", T("Wunschnote", "Target grade"), target, TargetHint(scale));
+
     /// <summary>A target has to be passed.</summary>
-    public static string TargetHint(string scale) => scale == Uni ? T("1,0 bis 4,0", "1.0 to 4.0") : Hint(scale);
+    private static string TargetHint(string scale) => scale == Uni ? T("1,0 bis 4,0", "1.0 to 4.0") : Hint(scale);
 
     public static string Say(string value) => value switch { "passed" => T("Bestanden", "Passed"), "failed" => T("Nicht bestanden", "Not passed"), _ => value };
 }
@@ -266,23 +276,28 @@ internal sealed class SubjectGradesPage : Page
         var part = new Choice<long?>(T("Die nächste Note ist", "The next grade is"), parts.Select(category => (category.Id, category.Name ?? "")), parts.FirstOrDefault()?.Id);
 
         var answer = new ContentControl();
+        var asked = 0;
 
         async Task AskAsync()
         {
+            // Only the last question counts, whichever is answered last.
+            var mine = ++asked;
             try
             {
                 if (string.IsNullOrWhiteSpace(target.Text)) throw new FormException("target", T("Bitte ausfüllen.", "Please fill this in."));
-                answer.Content = Answer(await KnownAsync(Study.Need(_id, Typed.Number(weight, "weight") ?? 1, parts.Count > 0 ? part.Chosen : null, target.Text)));
+                var need = await KnownAsync(Study.Need(_id, Typed.Number(weight, "weight") ?? 1, parts.Count > 0 ? part.Chosen : null, target.Text));
+                if (mine == asked) answer.Content = Answer(need);
             }
             catch
             {
+                if (mine != asked) return;
                 answer.Content = null;
                 throw;
             }
         }
         _askAgain = () => { if (answer.Content is not null) Run(AskAsync); };
         var form = new StackPanel { Spacing = 14, Margin = new Thickness(10, 0, 10, 8) };
-        form.Children.Add(MatFormFields.Pair(Fields.Add("target", T("Wunschnote", "Target grade"), target, Scales.TargetHint(Term.Scale)), Fields.Add("weight", T("Gewicht", "Weight"), weight, T("2 zählt doppelt.", "2 counts twice."))));
+        form.Children.Add(MatFormFields.Pair(Scales.TargetField(Fields, target, Term.Scale), Fields.Add("weight", T("Gewicht", "Weight"), weight, T("2 zählt doppelt.", "2 counts twice."))));
         var go = Ui.Button("calculator", T("Berechnen", "Calculate"), () => Run(AskAsync)).AtLeft();
         if (parts.Count > 0)
         {
@@ -334,14 +349,17 @@ internal sealed class GradeForm : Page
 
     public override Task LoadAsync() => OnceAsync(async () =>
     {
-        var subjects = await KnownAsync(Study.Subjects());
+        var (subjects, term) = (await KnownAsync(Study.Subjects()), Term);
+        // An exam may belong to another term than the one that is looked at.
+        if (_subject is { } id && !subjects.Exists(one => one.Id == id) && await KnownAsync(Study.Subject(id)) is var own && Study.Me?.Terms.FirstOrDefault(one => one.Id == own.Term) is { } other)
+            (subjects, term) = (await KnownAsync(Study.Subjects(other.Id)), other);
         List<Exam> exams = [];
-        if (Study.Has("exams") && Term.Start <= Words.Today) exams = [.. (await KnownAsync(Study.Exams(Term.Start, Words.Today))).OrderByDescending(exam => exam.Date)];
+        if (Study.Has("exams") && term.Start <= Words.Today) exams = [.. (await KnownAsync(Study.Exams(term.Start, Words.Today))).OrderByDescending(exam => exam.Date)];
         if (_exam is not null && exams.All(exam => exam.Id != _exam.Id)) exams.Insert(0, _exam);
-        return (Subjects: subjects, Exams: exams);
-    }, known => Edit(known.Subjects, known.Exams));
+        return (Subjects: subjects, Term: term, Exams: exams);
+    }, known => Edit(known.Subjects, known.Term, known.Exams));
 
-    private void Edit(List<Subject> subjects, List<Exam> exams)
+    private void Edit(List<Subject> subjects, Term term, List<Exam> exams)
     {
         var isUniversity = Words.IsUniversity;
         var subject = CommonChoices.Subject(subjects, _subject, subjects.Exists(one => one.Id == _subject) ? null : T("Bitte wählen", "Please choose"));
@@ -373,7 +391,7 @@ internal sealed class GradeForm : Page
         subject.SelectionChanged += (_, _) => ShowParts();
         ShowParts();
 
-        var form = new StackPanel { Spacing = 16, Children = { MatFormFields.Pair(Fields.Add("subject", Words.Subject, subject), Fields.Add("value", T("Note", "Grade"), value, Scales.Hint(Term.Scale))), parts, MatFormFields.Pair(Fields.Add("title", T("Wofür", "What for"), title), Fields.Add("date", T("Datum", "Date"), date)) } };
+        var form = new StackPanel { Spacing = 16, Children = { MatFormFields.Pair(Fields.Add("subject", Words.Subject, subject), Scales.Field(Fields, "value", T("Note", "Grade"), value, Scales.Hint(term.Scale))), parts, MatFormFields.Pair(Fields.Add("title", T("Wofür", "What for"), title), Fields.Add("date", T("Datum", "Date"), date)) } };
         if (choices.Count > 0) form.Children.Add(Fields.Add("exam", Words.Exam, exam));
         var switches = new StackPanel { Children = { MatFormFields.SwitchRow(T("Zählt für den Schnitt", "Counts for the average"), null, counts, isLast: !isUniversity) } };
         if (isUniversity) switches.Children.Add(MatFormFields.SwitchRow(T("Zählt als Versuch", "Counts as an attempt"), null, isAttempt, isLast: true));
@@ -400,7 +418,7 @@ internal sealed class WeightsPage : Page
     private readonly StackPanel _rows = new() { Spacing = 8 };
     private readonly Button _add;
 
-    public WeightsPage(MainWindow window, Subject subject, Action back) : base(window, T("Gewichte", "Weights"), subject.Name)
+    public WeightsPage(MainWindow window, Subject subject, Action back) : base(window, T("Wunschnote und Gewichte", "Target grade and weights"), subject.Name)
     {
         var target = new TextBox { Text = subject.Target ?? "", MaxLength = 10, Width = 180 }.AtLeft();
         _add = Ui.Button("plus", T("Bereich hinzufügen", "Add a part"), () =>
@@ -421,7 +439,7 @@ internal sealed class WeightsPage : Page
         }
 
         var hint = Words.Pick(T("Zum Beispiel Schriftlich 2 und Mündlich 1: Schriftlich zählt doppelt.", "For example Written 2 and Oral 1: written counts twice."), T("Zum Beispiel Klausur 60 und Hausarbeit 40. Jeder Teil muss bestanden sein.", "For example Exam 60 and Paper 40. Each part has to be passed."));
-        Scroll(new StackPanel { Spacing = 20, Children = { Fields.Add("target", T("Wunschnote", "Target grade"), target, Scales.TargetHint(Term.Scale)), new StackPanel { Spacing = 10, Children = { Fields.Add("categories", T("Gewichte", "Weights"), _rows, hint), _add } } } }, 560);
+        Scroll(new StackPanel { Spacing = 20, Children = { Scales.TargetField(Fields, target, Term.Scale), new StackPanel { Spacing = 10, Children = { Fields.Add("categories", T("Gewichte", "Weights"), _rows, hint), _add } } } }, 560);
         Frame.SetFooter(MatPage.FormActions(Save(SaveAsync, back), Back(back)));
     }
 
@@ -466,7 +484,7 @@ internal sealed class DegreePage : Page
             Spacing = 16, Children =
             {
                 Rows.Card("book", T("Stand", "So far"), [GradeViews.Degree(degree)]),
-                MatFormFields.Pair(Fields.Add("goal", T("ECTS bis zum Abschluss", "Credits you need"), goal), Fields.Add("target", T("Wunschnote", "Target grade"), target, Scales.TargetHint(degree.Scale))),
+                MatFormFields.Pair(Fields.Add("goal", T("ECTS bis zum Abschluss", "Credits you need"), goal), Scales.TargetField(Fields, target, degree.Scale)),
                 MatFormFields.Pair(Fields.Add("decimals", T("Abschlussnote mit", "Final grade with"), decimals), Fields.Add("rounds", T("Weitere Stellen", "Further decimals"), rounds, T("Das steht in deiner Prüfungsordnung.", "Your examination rules say which.")))
             }
         };

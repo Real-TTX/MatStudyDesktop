@@ -160,9 +160,9 @@ public sealed class SetupTests : WindowTest
     public Task The_next_term_takes_everything_over_and_another_one_can_be_shown() => Run("de", async (place, app, window) =>
     {
         window.Open(Place.Subjects, () => new TermsPage(window, () => window.Go(Place.Subjects)));
-        await PressAsync(window, "Nächstes Halbjahr");
+        await PressAsync(window, "Neues Halbjahr");
+        await PressAsync(window, "Speichern");
         await Says(window, "2. Halbjahr 2026/27", "1. Halbjahr 9b");
-        await Until(() => !window.GetVisualDescendants().OfType<Button>().Any(button => button.IsEffectivelyVisible && Name(button) == "Nächstes Halbjahr"));
         await Picture(window, "57-terms-two");
         await PressAsync(window, "2. Halbjahr 2026/27 ansehen");
         await Until(() => window.Said[0] == "2. Halbjahr 2026/27" && window.Current is SubjectsPage);
@@ -242,7 +242,9 @@ public sealed class SetupTests : WindowTest
         await Until(() => Error(window, "Name") is not null);
         FormBox(window, "Name").Text = "Brückentag";
         await PressAsync(window, "Speichern und weiter");
-        await Until(() => FormBox(window, "Name").Text is null or "");
+        await Says(window, "Brückentag, Do, 14. Januar ist eingetragen.");
+        Assert.True(FormBox(window, "Name").Text is null or "");
+        await Shot(window, "59-free-next");
         FormBox(window, "Name").Text = "Studientag";
         ((MatDateField)FormField(window, "Erster Tag").Content!).Show(new DateOnly(2027, 2, 1));
         await PressAsync(window, "Speichern");
@@ -259,6 +261,22 @@ public sealed class SetupTests : WindowTest
         await Until(() => !Texts(window).Contains("Brückentag"));
         Assert.Contains(place.Server.Asked, call => call is { Method: "GET" } && call.Path.StartsWith("free", StringComparison.Ordinal));
         await Picture(window, "58-free-past");
+    });
+
+    [Fact]
+    public Task Days_off_are_saved_once_and_what_is_typed_meanwhile_stays() => Run("de", async (place, _, window) =>
+    {
+        window.Open(Place.Subjects, () => new FreeDaysForm(window, null, () => { }));
+        await HasAsync(window, "Name");
+        FormBox(window, "Name").Text = "Brückentag";
+        var silence = new TaskCompletionSource();
+        place.Server.Silence = silence.Task;
+        await PressAsync(window, "Speichern und weiter");
+        Assert.False((await FindAsync<Button>(window, "Speichern und weiter")).IsEnabled);
+        FormBox(window, "Name").Text = "Studientag";
+        silence.SetResult();
+        await Says(window, "Brückentag, Do, 14. Januar ist eingetragen.");
+        Assert.Equal("Studientag", FormBox(window, "Name").Text);
     });
 
     [Fact]

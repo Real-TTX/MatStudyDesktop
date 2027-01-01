@@ -60,7 +60,8 @@ public sealed class WindowTests : WindowTest
         var first = app.Study.Term!.Id;
         var terms = place.Server.Rows("terms");
         window.Open(Place.Subjects, () => new TermsPage(window, () => window.Go(Place.Subjects)));
-        await PressAsync(window, "Nächstes Halbjahr");
+        await PressAsync(window, "Neues Halbjahr");
+        await PressAsync(window, "Speichern");
         await Until(() => app.Study.Me!.Terms.Count == 2);
         window.Open(Place.Subjects, () => new SubjectForm(window, null, () => window.Go(Place.Subjects)));
         await HasAsync(window, "Name");
