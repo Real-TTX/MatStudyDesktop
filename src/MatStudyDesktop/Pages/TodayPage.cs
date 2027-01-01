@@ -35,7 +35,10 @@ internal sealed class TodayPage : Page
         Wait();
     }
 
-    public override void New() => Open(Place.Homework, () => new HomeworkForm(Window, null, ToToday));
+    public override void New()
+    {
+        if (Study.Has("homework")) Open(Place.Homework, () => new HomeworkForm(Window, null, ToToday));
+    }
     public override Task LoadAsync() => ShowAsync(Study.Home(), Show);
 
     public override void Leave()

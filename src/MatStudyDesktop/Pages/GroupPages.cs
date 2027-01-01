@@ -109,14 +109,15 @@ internal sealed class GroupPage : Page
         var name = Ui.Text(member.IsMe ? F("{0} (du)", "{0} (you)", member.Name) : member.Name, wraps: false).Use(TextBlock.ForegroundProperty, "Mat.Text");
         name.FontWeight = FontWeight.Medium;
         var words = new StackPanel { Margin = new Thickness(12, 0), Spacing = 1, VerticalAlignment = VerticalAlignment.Center, Children = { name, Ui.Text(Words.Of(member.Role), "MatText.Muted", wraps: false) } };
-        var opens = group.IsAdmin && !member.IsMe;
-        var content = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Children = { People.Round(member.Initials, group.Color, 36), words.Cell(0, 1) } };
-        if (opens) content.Children.Add(Ui.Glyph("chevron-right", "Mat.TextFaint", 16).Cell(0, 2));
+        var (opens, hasPlan) = (group.IsAdmin && !member.IsMe, member.ShowsTimetable && !member.IsMe && Study.Has("timetable"));
+        // The button of the timetable lies on the line, before its arrow.
+        var content = new Grid { ColumnDefinitions = new ColumnDefinitions(hasPlan ? "Auto,*,160,16" : "Auto,*,Auto,16"), Children = { People.Round(member.Initials, group.Color, 36), words.Cell(0, 1) } };
+        if (opens) content.Children.Add(Ui.Glyph("chevron-right", "Mat.TextFaint", 16).Cell(0, 3));
         var line = Rows.Press(content, $"{member.Name}, {Words.Of(member.Role)}", opens ? () => Window.Open(Place.Groups, () => new MemberPage(Window, group, member, Again)) : null);
-        if (!member.ShowsTimetable || member.IsMe || !Study.Has("timetable")) return line;
+        if (!hasPlan) return line;
         var plan = Ui.Button("grid", T("Stundenplan", "Timetable"), () => Window.Open(Place.Groups, () => new MemberTimetablePage(Window, group, member, Again))).Named(F("Stundenplan von {0}", "{0}’s timetable", member.Name));
-        plan.Margin = new Thickness(6, 0);
-        return new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { line, plan.Cell(0, 1) } };
+        (plan.HorizontalAlignment, plan.Margin) = (HorizontalAlignment.Right, new Thickness(0, 0, 38, 0));
+        return new Grid { Children = { line, plan } };
     }
 
     private async Task ShowTimetableAsync(bool on)
@@ -280,7 +281,9 @@ internal sealed class JoinPage : Page
         var name = Ui.Text(look.GroupName, "MatText.SectionTitle");
         var text = look.AlreadyMember ? T("Du bist schon in dieser Gruppe.", "You are in this group already.") : look.InvitedBy is { Length: > 0 } by ? F("{0} lädt dich in diese Gruppe ein.", "{0} invites you to this group.", by) : T("Du bist in diese Gruppe eingeladen.", "You are invited to this group.");
         var words = new StackPanel { Margin = new Thickness(14, 0, 0, 0), Spacing = 2, VerticalAlignment = VerticalAlignment.Center, Children = { name, Ui.Text(text, "MatText.Muted") } };
-        Frame.Body = MatPage.FormBody(Ui.Card(new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Children = { People.Round(look.GroupName[..1].ToUpper(Culture), Study.Colors[0], 44), words.Cell(0, 1) } }), 560);
+        var card = Ui.Card(new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Children = { People.Round(look.GroupName[..1].ToUpper(Culture), Study.Colors[0], 44), words.Cell(0, 1) } });
+        card.VerticalAlignment = VerticalAlignment.Top;
+        Frame.Body = MatPage.FormBody(card, 560);
         void ToGroup() => Window.Open(Place.Groups, () => new GroupPage(Window, look.Group, () => Window.Go(Place.Groups)));
         Frame.SetFooter(new MatActionBar { Children = { look.AlreadyMember ? Ui.Button("users", T("Gruppe öffnen", "Open the group"), ToGroup, isPrimary: true) : Save(() => Study.JoinAsync(key, Left), ToGroup, T("Beitreten", "Join")), Back(Ask) } });
     }
@@ -351,6 +354,6 @@ internal sealed class MemberTimetablePage : Page
         if (!slot.TakesPlace) name.TextDecorations = TextDecorations.Strikethrough;
         var words = new StackPanel { Margin = new Thickness(10, 7), Spacing = 1, Children = { name, Ui.Text(Words.Times(slot.Start, slot.End), "MatText.Muted", wraps: false) } };
         if (slot.Room is { Length: > 0 } room) words.Children.Add(Ui.Text(room, "MatText.Muted", wraps: false));
-        return new Border { CornerRadius = new CornerRadius(8), ClipToBounds = true, Background = Ui.Colour(slot.Subject.Color, 0.13), Child = new Grid { ColumnDefinitions = new ColumnDefinitions("4,*"), Children = { new Border { Background = Ui.Colour(slot.Subject.Color) }, words.Cell(0, 1) } } };
+        return new Border { CornerRadius = new CornerRadius(8), ClipToBounds = true, Background = Ui.Colour(slot.Subject.Color, 0.18), Child = new Grid { ColumnDefinitions = new ColumnDefinitions("4,*"), Children = { new Border { Background = Ui.Colour(slot.Subject.Color) }, words.Cell(0, 1) } } };
     }
 }

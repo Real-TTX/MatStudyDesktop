@@ -93,7 +93,7 @@ public sealed class DayTests : WindowTest
     [InlineData("de"), InlineData("en")]
     public Task Today_of_a_student(string language) => Run(language, async (_, _, window) =>
     {
-        await Says(window, language == "de" ? "Demnächst" : "Coming up");
+        await Says(window, language == "de" ? "Demnächst" : "Coming up", language == "de" ? "Aufgaben · Heute" : "Assignments · Today");
         await Shot(window, "13-today-student");
     }, isStudent: true, before: Others);
 
@@ -133,6 +133,19 @@ public sealed class DayTests : WindowTest
             return FakeStudy.Json(next.DeepClone());
         });
     });
+
+    [Fact]
+    public Task What_is_new_is_written_down_from_the_start() => Run("de", async (_, _, window) =>
+    {
+        await Says(window, "Danach");
+        List<MenuItem> ways = [.. Assert.IsType<TodayPage>(window.Current).Ways().Cast<MenuItem>()];
+        Assert.Equal(["Neue Hausaufgabe", "Hausaufgaben vom ganzen Tag", "Neue Arbeit", "Neuer Termin"], ways.Select(way => way.Header));
+        ways[3].RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(MenuItem.ClickEvent));
+        Assert.IsType<EventPage>(window.Current);
+        window.Go(Place.Today);
+        window.Current!.New();
+        Assert.IsType<HomeworkForm>(window.Current);
+    }, before: server => { Others(server); server.Cannot("grades"); });
 
     // ---------------------------------------------------------------------------------------- the calendar
 

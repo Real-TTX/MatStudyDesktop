@@ -119,7 +119,7 @@ internal sealed class MonthGrid : Grid
         }
         var frame = new Border { CornerRadius = new CornerRadius(4), Padding = new Thickness(5, 0), Height = 19, Child = content };
         if (item.Kind == EntryKind.Free) frame.Use(Border.BackgroundProperty, "Mat.Surface3");
-        else frame.Background = Ui.Colour(item.Color, isFilled ? 1 : 0.2);
+        else frame.Background = Ui.Colour(item.Color, isFilled ? 1 : 0.28);
         var button = new Button { Padding = default, MinHeight = 0, Height = 19, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, IsTabStop = false, Content = frame, Template = new Avalonia.Controls.Templates.FuncControlTemplate<Button>((_, _) => frame) }.Named($"{time} {item.Title}".TrimStart());
         ToolTip.SetTip(button, string.Join('\n', new[] { item.Title, time }.Where(line => line.Length > 0)));
         button.Click += (_, _) =>

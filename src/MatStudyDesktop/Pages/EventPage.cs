@@ -57,7 +57,9 @@ internal sealed class EventPage : Page
         if (item.Shared is { } shared) facts.Add(new MatFact(T("Gruppe", "Group"), F("{0}, von {1}", "{0}, by {1}", shared.GroupName, shared.Name)));
         if (item.Notes is { Length: > 0 } notes) facts.Add(new MatFact(T("Notizen", "Notes"), notes));
         Frame.Title = item.Title;
-        Frame.Body = MatPage.FormBody(Ui.Card(new MatFacts { LabelWidth = 120, Facts = facts }), 680);
+        var card = Ui.Card(new MatFacts { LabelWidth = 120, Facts = facts });
+        card.VerticalAlignment = VerticalAlignment.Top;
+        Frame.Body = MatPage.FormBody(card, 680);
         Frame.SetFooter(new MatActionBar { Children = { Back(_back) } }, item.Shared is { CanUnshare: true } group ? Unshare(item.Id, group) : null);
     }
 
