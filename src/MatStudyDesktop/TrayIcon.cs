@@ -2,7 +2,7 @@ using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using MatDesktop;
 using MatStudyDesktop.Core.Business;
-using MatStudyDesktop.Core.Server;
+using MatStudyDesktop.Core.Platform;
 
 namespace MatStudyDesktop;
 
@@ -19,7 +19,7 @@ internal sealed class TrayIcon : IDisposable
 
     public TrayIcon(App app, MatStudyApp core)
     {
-        (_app, _core, _reminders) = (app, core, new Reminders(core));
+        (_app, _core, _reminders) = (app, core, new Reminders(core, () => MatDisplay.IsOn && !Session.IsLocked));
         _menu = new MatTrayMenu(App.ProductName, App.Version, app.Quit)
         {
             Open = () => app.ShowWindow(),
@@ -31,6 +31,7 @@ internal sealed class TrayIcon : IDisposable
         _tray = new MatTray(app, _menu, new Bitmap(Ui.Open(OperatingSystem.IsMacOS() ? "tray-macos.png" : "logo-64.png")));
         core.Study.Changed += OnChanged;
         core.Study.ChangedElsewhere += _reminders.Forget;
+        core.Study.ChangedHere += _reminders.Forget;
         _timer.Tick += (_, _) => _ = LookAsync();
         _timer.Start();
     }
@@ -63,11 +64,9 @@ internal sealed class TrayIcon : IDisposable
         _isLooking = true;
         try
         {
-            foreach (var note in await _reminders.LookAsync(default))
+            foreach (var note in await _reminders.LookAsync())
                 MatNotification.Show(note.Title, note.Text, isWarning: false, () => _app.ShowWindow(window => window.Go(note.Place switch { NotePlace.Homework => Place.Homework, NotePlace.Calendar => Place.Calendar, _ => Place.Today })));
         }
-        // Without a connection there is nothing new; it looks again.
-        catch (Exception exception) when (exception is HttpRequestException or StudyException or NotConnectedException or OperationCanceledException) { }
         finally { _isLooking = false; }
     }
 
@@ -76,6 +75,7 @@ internal sealed class TrayIcon : IDisposable
         _timer.Stop();
         _core.Study.Changed -= OnChanged;
         _core.Study.ChangedElsewhere -= _reminders.Forget;
+        _core.Study.ChangedHere -= _reminders.Forget;
         _tray.Dispose();
     }
 }

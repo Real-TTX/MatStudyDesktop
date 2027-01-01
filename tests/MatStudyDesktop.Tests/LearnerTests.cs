@@ -357,15 +357,34 @@ public sealed class LearnerTests
         await app.Study.StopAsync();
     }
 
+    /// <summary>An error is no lost connection: what waits goes with the next line to the server.</summary>
+    [Fact]
+    public async Task After_an_error_of_the_server_the_answers_go_with_the_next_line()
+    {
+        using var place = new TestPlace();
+        using var app = await place.ConnectAsync();
+        await app.Study.AskAsync(app.Study.Learn());
+        await TestPlace.Until(() => place.Server.Asked.Any(item => item.Path == "live"));
+        var isBroken = true;
+        place.Server.On("POST", "learn/answers", _ => isBroken ? FakeStudy.Problem(System.Net.HttpStatusCode.InternalServerError, "error", "") : FakeStudy.Json(new Answered([], new LearnCounts(0, 0, 0))));
+        app.Study.Answer(app.Study.KeptRound()!, 3);
+        Assert.NotNull(await app.Study.SendAnswersAsync());
+        Assert.Equal((1, StudyState.Connected), (app.Study.AnswersWaiting, app.Study.State));
+        isBroken = false;
+        place.Server.HangUp();
+        await TestPlace.Until(() => app.Study.AnswersWaiting == 0);
+        await app.Study.StopAsync();
+    }
+
     [Fact]
     public async Task What_the_server_refuses_waits_and_goes_with_the_connection()
     {
         using var place = new TestPlace();
         using var app = await place.ConnectAsync();
         await app.Study.AskAsync(app.Study.Learn());
-        place.Server.Refuses = ("answers", "Heute nicht.");
+        place.Server.On("POST", "learn/answers", _ => FakeStudy.Invalid("answers", "Heute nicht."));
         app.Study.Answer(app.Study.KeptRound()!, 3);
-        await TestPlace.Until(() => place.Server.Refuses is null);
+        Assert.NotNull(await app.Study.SendAnswersAsync());
         Assert.Single(app.Answers.Answers);
         await app.DisconnectAsync(default);
         Assert.Empty(app.Answers.Answers);

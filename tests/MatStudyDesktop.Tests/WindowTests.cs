@@ -122,11 +122,95 @@ public sealed class WindowTests : WindowTest
     });
 
     [Fact]
+    public Task Cards_that_were_not_sent_are_named_before_the_disconnecting() => Run("de", async (place, app, window) =>
+    {
+        await app.Study.AskAsync(app.Study.Learn());
+        place.Server.On("POST", "learn/answers", _ => FakeStudy.Invalid("answers", "Heute nicht."));
+        app.Study.Answer(app.Study.KeptRound()!, 3);
+        window.ShowSettings(SettingsTab.Connections);
+        await PressAsync(window, "Trennen");
+        await Until(() => window.OwnedWindows.Count == 1);
+        await Says(window.OwnedWindows[0], "Noch nicht gesendete Antworten zu Karteikarten: 1. Sie gehen verloren.");
+        await Shot(window.OwnedWindows[0], "96-disconnect");
+        await PressAsync(window.OwnedWindows[0], "Trennen");
+        await Until(() => !app.IsConnected);
+    });
+
+    [Theory]
+    [InlineData("de"), InlineData("en")]
+    public Task Reminders_that_are_off_everywhere_are_switched_on_in_the_settings(string language) => Run(language, async (_, app, window) =>
+    {
+        window.ShowSettings(SettingsTab.Notifications);
+        await Says(window, language == "de" ? "Erinnerungen sind ausgeschaltet" : "Reminders are off");
+        await Shot(window, "97-reminders-off");
+        (window.Width, window.Height) = (window.MinWidth, window.MinHeight);
+        await Shot(window, "97-narrow-reminders-off");
+        await PressAsync(window, language == "de" ? "Einschalten" : "Turn on");
+        await Until(() => app.Study.Me!.Notifications.Reminders);
+        await Until(() => !Texts(window).Contains(language == "de" ? "Erinnerungen sind ausgeschaltet" : "Reminders are off"));
+    }, before: server => server.Me["notifications"]!["reminders"] = false);
+
+    /// <summary>A notification cuts off what does not fit into it, without a sign.</summary>
+    [Fact]
+    public Task A_full_evening_fits_into_its_notification() => Run("de", async (place, app, _) =>
+    {
+        place.Time.Now = place.Time.Now.AddHours(8);
+        var note = (await new Reminders(app, () => true).LookAsync()).Single(one => one.Place == NotePlace.Today);
+        Assert.Equal(6, note.Text.Split('\n').Length);
+        var shown = new MatDesktop.MatNotification(note.Title, note.Text, isWarning: false, null);
+        shown.Show();
+        await Shot(shown, "98-evening");
+        Assert.InRange(shown.BodyText.TextLayout.Height, 1, shown.BodyText.MaxHeight);
+        shown.Close();
+    }, before: server =>
+    {
+        server.Me["notifications"]!["cards"] = true;
+        var (homework, exam) = (server.Rows("homework").First(row => row["shared"] is null), server.Rows("exams")[0]);
+        server.Tables["homework"] = [.. Enumerable.Range(1, 5).Select(number =>
+        {
+            var row = homework.DeepClone().AsObject();
+            (row["id"], row["text"], row["due"], row["dueTime"], row["done"]) = (900 + number, $"Im Workbook die Aufgaben auf Seite {number} schriftlich", "2027-01-15", null, false);
+            return row;
+        })];
+        (exam["title"], exam["registerBy"], exam["registered"]) = ("Mündliche Nachprüfung Mathematik", "2027-01-17", false);
+    });
+
+    [Fact]
     public Task Who_has_not_started_yet_begins_with_the_start() => Run("de", async (_, _, window) =>
     {
         await Until(() => window.Current is StartPage);
         await Shot(window, "02-start");
     }, before: server => server.NotStarted());
+
+    [Fact]
+    public async Task An_error_right_after_the_sign_in_is_said_and_can_be_tried_again()
+    {
+        using var place = new TestPlace();
+        using var session = new TestSession();
+        Assert.True(await session.Dispatch(async () =>
+        {
+            Prepare("de");
+            using (var before = await place.ConnectAsync())
+            {
+                await before.Study.StopAsync();
+                before.Kept.Clear();
+            }
+            var isBroken = true;
+            place.Server.On("GET", "me", _ => isBroken ? FakeStudy.Problem(System.Net.HttpStatusCode.InternalServerError, "error", "Das hat nicht geklappt.") : FakeStudy.Json(place.Server.MyAnswer()));
+            using var app = place.Start();
+            app.Study.Start();
+            var window = new MainWindow(app);
+            window.Show();
+            await Says(window, "MatStudy meldet einen Fehler", "Das hat nicht geklappt.");
+            await Shot(window, "04-error");
+            isBroken = false;
+            await PressAsync(window, "Noch einmal versuchen");
+            await Until(() => window.Current is TodayPage);
+            window.Close();
+            await app.Study.StopAsync();
+            return true;
+        }, CancellationToken.None));
+    }
 
     [Fact]
     public async Task The_first_start_connects_with_the_browser()

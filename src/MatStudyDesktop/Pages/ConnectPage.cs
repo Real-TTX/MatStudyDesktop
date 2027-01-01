@@ -96,9 +96,11 @@ internal sealed class WaitPage : Page
 
     public override void Refresh() => Show();
 
-    private void Show() => Frame.Body = Study.State == StudyState.Away
-        ? new MatEmptyState("server", T("MatStudy ist nicht erreichbar", "MatStudy cannot be reached"), T("Prüfe, ob dieser Computer im Netz ist.", "Check whether this computer is online."), Ui.Button("refresh", T("Noch einmal versuchen", "Try again"), () => Run(() => Study.RefreshAsync(Left)), isPrimary: true))
+    private void Show() => Frame.Body = Study.State == StudyState.Away ? NoAnswer(T("MatStudy ist nicht erreichbar", "MatStudy cannot be reached"), T("Prüfe, ob dieser Computer im Netz ist.", "Check whether this computer is online."))
         : Study.State == StudyState.Locked ? new MatEmptyState("key", T("Der Schlüsselbund ist gesperrt", "The keyring is locked"), T("Starte MatStudy neu und gib sein Kennwort ein.", "Restart MatStudy and enter its password."), null)
+        : Study.Problem is { } problem ? NoAnswer(T("MatStudy meldet einen Fehler", "MatStudy reports an error"), problem)
         : new ProgressBar { IsIndeterminate = true, Width = 180, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }.Named(T("Wird geladen", "Loading"));
+
+    private MatEmptyState NoAnswer(string title, string words) => new("server", title, words, Ui.Button("refresh", T("Noch einmal versuchen", "Try again"), () => Run(() => Study.RefreshAsync(Left)), isPrimary: true));
 }
 
