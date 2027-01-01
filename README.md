@@ -2,12 +2,12 @@
 
 # MatStudy (Desktop)
 
-[MatStudy](https://github.com/Real-TTX/MatStudy) für Windows, macOS und Linux: Kalender, Listen, Essensplan, Rezepte und Pinnwand der Familie in einem eigenen Fenster, mit Erinnerungen auch dann, wenn es geschlossen ist. Es braucht ein MatStudy, mit dem es sich verbindet.
+[MatStudy](https://github.com/Real-TTX/MatStudy) für Windows, macOS und Linux: Stundenplan, Hausaufgaben, Arbeiten, Noten, Karteikarten und Kalender für Schule und Studium in einem eigenen Fenster, mit Erinnerungen auch dann, wenn es geschlossen ist. Es braucht ein MatStudy, mit dem es sich verbindet.
 
 | | |
 | --- | --- |
-| ![Heute: Termine, Aufgaben, Essen und Listen](docs/images/today-light.png) | ![Kalender](docs/images/calendar-light.png) |
-| ![Listen](docs/images/lists-light.png) | ![Pinnwand, dunkel](docs/images/board-dark.png) |
+| ![Heute: Stunden, Hausaufgaben und Arbeiten](docs/images/today-light.png) | ![Stundenplan](docs/images/timetable-light.png) |
+| ![Noten](docs/images/grades-light.png) | ![Karteikarten lernen, dunkel](docs/images/learn-dark.png) |
 
 ## Varianten
 
@@ -23,11 +23,11 @@
 
 ## Verbinden
 
-Beim ersten Start die Adresse eures MatStudy eingeben. Der Browser öffnet sich, du meldest dich dort an und bestätigst den Code. Das Kennwort sieht das Programm nie; der Schlüssel dieses Computers liegt geschützt beim Betriebssystem und endet mit „Trennen“ oder am Server unter „Verbundene Apps“.
+Beim ersten Start die Adresse deines MatStudy eingeben. Der Browser öffnet sich, du meldest dich dort an und bestätigst den Code. Das Kennwort sieht das Programm nie; der Schlüssel dieses Computers liegt geschützt beim Betriebssystem und endet mit „Trennen“ oder am Server unter „Verbundene Apps“.
 
 - **Live:** was jemand anderes ändert, erscheint sofort im offenen Fenster.
-- **Ohne Verbindung** bleibt der letzte Stand lesbar, mit der Uhrzeit, von der er ist. Geändert wird nur mit Verbindung.
-- **Erinnerungen** kommen für eigene Termine und Aufgaben und für die der ganzen Familie, aus allen Kreisen. Das Schließen des Fensters beendet das Programm nicht; das geht über das Symbol neben der Uhr.
+- **Ohne Verbindung** bleibt der letzte Stand lesbar, mit der Uhrzeit, von der er ist. Geändert wird nur mit Verbindung; Karteikarten lernst du auch ohne weiter, die Antworten gehen später hinaus.
+- **Erinnerungen** kommen für Termine und für Aufgaben mit Uhrzeit, und einmal am Abend für das, was für morgen offen ist. Noten stehen nie darin. Das Schließen des Fensters beendet das Programm nicht; das geht über das Symbol neben der Uhr.
 
 ## Bauen und ausprobieren
 
