@@ -33,7 +33,7 @@ src/MatStudyDesktop.Core    no window
   Server/          StudyClient (the requests, the sign-in of a device, the line for changes)
   Models/          Records (the answers), Inputs (what forms send), Rule (a series), AppSettings
   Infrastructure/  AppPaths, KeptAnswers (every answer as a file for the next start and for the time without a server), TokenStore, JsonFile, FileLog
-  Platform/        ShellLink (shortcuts of Windows)
+  Platform/        ShellLink (shortcuts of Windows), Session (is the screen locked)
 src/MatStudyDesktop
   Program, App (one instance, setup, end), MainWindow (menu, terms, which page), Memory (days and filters while the window is open), MacDock, TrayIcon (reminders), Updater, Words (days, times, the words of a school or a university), Ui (short ways to a control)
   Controls/        Rows (lessons, homework, exams, events as lines), Fields (dates, series, choices), People, Panels (CardGrid, SideBySide, FittingLines), MonthGrid, WeekGrid, PhotoView, PhotoField

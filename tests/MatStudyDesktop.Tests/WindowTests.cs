@@ -238,7 +238,7 @@ public sealed class WindowTests : WindowTest
             await Shot(window, "01-code");
             place.Server.Confirm();
             await Until(() => window.Current is TodayPage);
-            Assert.Equal(["1. Halbjahr 9b", "study.example.com"], window.Said);
+            await Until(() => window.Said.SequenceEqual(["1. Halbjahr 9b", "study.example.com"]));
             if (OperatingSystem.IsWindows())
             {
                 var setup = Setup.SetupWindow.Create(MatDesktop.MatSetupMode.Setup, @"C:\Users\Anna\AppData\Local\Programs\MatStudy", null, _ => Task.CompletedTask);
