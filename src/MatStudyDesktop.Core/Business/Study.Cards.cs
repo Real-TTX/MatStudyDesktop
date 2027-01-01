@@ -50,6 +50,9 @@ public sealed partial class Study
     public Learner? KeptRound(long? deck = null) => Kept(Learn()) is { } queue ? Round(queue.Cards.Where(card => deck is null || card.Deck == deck)) : null;
     public Learner Round(IEnumerable<Models.QueueCard> cards) => new([.. cards], (double)(Me?.Cards.Retention ?? 0.9m), Me?.Person.TimeZone ?? "", app.Answers.Answers, Now);
 
+    /// <summary>For the menu: so many cards are due today, without the new ones; null as long as nobody has asked.</summary>
+    public int? CardsDue => KeptRound()?.Counts is { } left ? left.Due + left.Learning : Kept(Home())?.CardsDue;
+
     /// <summary>It counts here at once, and the server hears of it in the background.</summary>
     public void Answer(Learner round, int rating)
     {
@@ -144,5 +147,5 @@ public sealed partial class Study
         if (Kept(Learn()) is { } queue) app.Kept.Save(Learn().Path, JsonSerializer.SerializeToUtf8Bytes(queue with { Cards = change(queue.Cards) }, StudyClient.Json));
     }
 
-    private DateTimeOffset Now => app.Time.GetUtcNow();
+    internal DateTimeOffset Now => app.Time.GetUtcNow();
 }
