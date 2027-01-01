@@ -22,8 +22,9 @@ public sealed partial class Study
     public Task UnshareEventAsync(long id, CancellationToken cancellationToken = default) => SendAsync(HttpMethod.Post, $"events/{Text(id)}/unshare", null, cancellationToken);
 
     /// <summary>The address under which another calendar reads events, exams and homework.</summary>
+    /// <param name="lessons">With the timetable; null leaves it as the person has chosen.</param>
     /// <param name="renew">The old address ends.</param>
-    public async Task<string> FeedAsync(bool lessons, bool renew = false, CancellationToken cancellationToken = default) => (await SendAsync<Feed>(HttpMethod.Post, "feed", new { lessons, renew }, cancellationToken)).Url;
+    public async Task<string> FeedAsync(bool? lessons = null, bool renew = false, CancellationToken cancellationToken = default) => (await SendAsync<Feed>(HttpMethod.Post, "feed", new { lessons, renew }, cancellationToken)).Url;
     public Task EndFeedAsync(CancellationToken cancellationToken = default) => SendAsync(HttpMethod.Delete, "feed", null, cancellationToken);
     private sealed record Feed(string Url);
 }
