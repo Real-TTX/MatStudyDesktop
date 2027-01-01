@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
@@ -95,14 +96,14 @@ internal sealed class TodayPage : Page
         if (Study.Has("timetable")) left.Children.Add(_lessons);
         if (Study.Has("homework")) left.Children.Add(Homework(home));
         if (Study.Has("cards") && home.CardsDue > 0) right.Children.Add(Cards(home.CardsDue));
+        if (home is { AskDaysOff: true, HasLessons: true }) right.Children.Add(DaysOff());
         if (home.Exams.Count + home.Deadlines.Count > 0)
             right.Children.Add(Rows.Card("clipboard", Words.Exams, [.. home.Deadlines.Select(Deadline), .. home.Exams.Select(exam => Rows.Exam(exam, () => Open(Place.Exams, () => new ExamPage(Window, exam.Id, ToToday))))], All(Place.Exams)));
         if (Lines(home.Soon, due => due > DueDay(home)) is { Count: > 0 } later) right.Children.Add(Rows.Card("list-checks", Words.Pick(T("Weitere Hausaufgaben", "More homework"), T("Weitere Aufgaben", "More assignments")), later.Select(item => Line(item, true))));
         if (Study.Has("calendar"))
             right.Children.Add(Rows.Card("calendar-days", T("Demnächst", "Coming up"), home.Events.Count == 0 ? [Rows.Nothing(T("In den nächsten Tagen steht nichts an.", "Nothing in the next days."))]
                 : home.Events.Select(item => Rows.Event(item, home.Today, () => Open(Place.Calendar, () => new EventPage(Window, item.EventId, item.Date, ToToday)), showsDay: true)), Ui.Link(T("Kalender", "Calendar"), () => Window.Go(Place.Calendar))));
-        if (home is { AskDaysOff: true, HasLessons: true }) right.Children.Add(DaysOff());
-        page.Children.Add(new SideBySide(left, right, 640, 0.56, 16));
+        page.Children.Add(new SideBySide(left, right, 640, 0.52, 16));
         ShowNow(home);
         _scroll.Content = page;
         if (!home.HasLessons && !Study.IsUniversity && Study.Has("timetable")) _ = ShowAsync(Study.Periods(), periods =>
@@ -120,7 +121,7 @@ internal sealed class TodayPage : Page
         var coming = Study.Has("timetable") ? Coming(home) : [];
         var tiles = coming.Take(home.Free is null ? 2 : 1).Select((slot, at) => (Control)new LessonTile(slot, at == 0, () => Open(slot))).ToList();
         if (home.Free is { } free) tiles.Insert(0, FreeTile(free));
-        var row = new Grid { ColumnDefinitions = new ColumnDefinitions(tiles.Count > 1 ? "3*,16,2*" : "*") };
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions(tiles.Count > 1 ? "52*,16,48*" : "*") };
         for (var at = 0; at < tiles.Count; at++) row.Children.Add(tiles[at].Cell(0, at * 2));
         (_now.Content, _now.IsVisible) = (row, tiles.Count > 0);
         _lessons.Content = Lessons(home);
@@ -170,7 +171,19 @@ internal sealed class TodayPage : Page
         name.FontWeight = isNow ? FontWeight.SemiBold : FontWeight.Medium;
         if (!slot.TakesPlace) name.TextDecorations = TextDecorations.Strikethrough;
         words.Children.Add(name);
-        if (details.Count > 0) words.Children.Add(Ui.Text(string.Join(" · ", details), "MatText.Muted", wraps: false));
+        if (details.Count > 0)
+        {
+            var below = Ui.Text("", "MatText.Muted", wraps: false);
+            below.Inlines = [];
+            foreach (var text in details)
+            {
+                if (below.Inlines.Count > 0) below.Inlines.Add(new Run(" · "));
+                var run = new Run(text);
+                if (slot.RoomChanged && text == slot.Room || slot.TeacherChanged && text == slot.Teacher) run.Bind(TextElement.ForegroundProperty, below.GetResourceObservable("Mat.WarningText"));
+                below.Inlines.Add(run);
+            }
+            words.Children.Add(below);
+        }
         var row = new Grid
         {
             ColumnDefinitions = new ColumnDefinitions("Auto,Auto,*,Auto"), Opacity = isOver ? 0.55 : 1,
@@ -253,7 +266,7 @@ internal sealed class LessonTile : Button
         }
         var column = new StackPanel
         {
-            Spacing = 5, VerticalAlignment = VerticalAlignment.Center,
+            Spacing = 5,
             Children = { new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { Line(label, "Mat.FontSize", FontWeight.SemiBold, 0.9), Line(wait, "Mat.FontSize", FontWeight.SemiBold, isNow ? 1 : 0.9).Cell(0, 1) } }, Line(slot.Subject.Name, isFirst ? "Mat.FontSize3xl" : "Mat.FontSize2xl", FontWeight.Bold), Line(details, "Mat.FontSize", FontWeight.Normal, 0.9) }
         };
         if (slot.Note is { Length: > 0 } note) column.Children.Add(Line(note, "Mat.FontSize", FontWeight.Normal, 0.9));

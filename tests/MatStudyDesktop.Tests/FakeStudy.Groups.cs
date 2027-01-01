@@ -24,7 +24,8 @@ internal sealed partial class FakeStudy
         On("PUT", "groups/*/timetable", call =>
         {
             if (GroupOf(call.Id(1)) is not { } group) return Missing;
-            group["showsTimetable"] = MembersOf(call.Id(1)).First(member => member.Flag("isMe"))["showsTimetable"] = call.Json.Flag("on");
+            group["showsTimetable"] = call.Json.Flag("on");
+            MembersOf(call.Id(1)).First(member => member.Flag("isMe"))["showsTimetable"] = call.Json.Flag("on");
             return Nothing;
         });
         On("PUT", "groups/*/members/*", call => ForAdmin(call, group =>
@@ -74,7 +75,11 @@ internal sealed partial class FakeStudy
     }
 
     /// <summary>The person is somebody else in this group.</summary>
-    public void BecomeIn(long group, string role) => GroupOf(group)!["role"] = MembersOf(group).First(member => member.Flag("isMe"))["role"] = role;
+    public void BecomeIn(long group, string role)
+    {
+        GroupOf(group)!["role"] = role;
+        MembersOf(group).First(member => member.Flag("isMe"))["role"] = role;
+    }
 
     private JsonObject? GroupOf(long id) => Groups.FirstOrDefault(group => group.Id("id") == id);
     private IReadOnlyList<JsonObject> MembersOf(long id) => Rows("groups").Find(row => row["group"]!.AsObject().Id("id") == id)?.Objects("members") ?? [];
