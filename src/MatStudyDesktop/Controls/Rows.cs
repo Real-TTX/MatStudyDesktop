@@ -59,13 +59,16 @@ internal static class Rows
     /// <summary>"Cancelled", "Changed" …; null for a lesson that takes place as planned.</summary>
     public static Control? StateOf(Slot slot)
     {
-        var (words, icon, tone) = slot.State switch
-        {
-            SlotState.Cancelled => (T("Entfällt", "Cancelled"), "x-circle", MatTone.Danger), SlotState.Changed => (T("Geändert", "Changed"), "edit", MatTone.Warning),
-            SlotState.MovedAway or SlotState.MovedHere => (T("Verlegt", "Moved"), "repeat", MatTone.Warning), SlotState.Extra => (T("Zusätzlich", "Extra"), "plus", MatTone.Info), _ => ("", "", MatTone.Muted)
-        };
+        var (words, icon, tone) = StateWords(slot);
         return words.Length == 0 ? null : new MatStatePill(words, icon, tone);
     }
+
+    /// <summary>The same for a place that has no room for a pill.</summary>
+    public static (string Words, string Icon, MatTone Tone) StateWords(Slot slot) => slot.State switch
+    {
+        SlotState.Cancelled => (T("Entfällt", "Cancelled"), "x-circle", MatTone.Danger), SlotState.Changed => (T("Geändert", "Changed"), "edit", MatTone.Warning),
+        SlotState.MovedAway or SlotState.MovedHere => (T("Verschoben", "Moved"), "repeat", MatTone.Warning), SlotState.Extra => (T("Zusätzlich", "Extra"), "plus", MatTone.Info), _ => ("", "", MatTone.Muted)
+    };
 
     /// <summary>Homework: checked off at its round, opened everywhere else.</summary>
     /// <param name="showsDue">False where the day stands above the line.</param>
